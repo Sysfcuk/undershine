@@ -1,5 +1,5 @@
-// The shaders. They draw the lake, unless NEON (synthwave), PAPER (inkfold) or COSMOS (ringfall) is defined;
-// ringfall.js replaces some of them altogether.
+// The shaders. They draw the lake, unless NEON (synthwave), PAPER (inkfold), COSMOS (ringfall) or WILD
+// (everwild) is defined; ringfall.js and everwild.js replace some of them altogether.
 // Units: one board cell is 1 across; y = 0 is the top of the board.
 
 export const HEAD = `#version 300 es
@@ -12,8 +12,17 @@ export const COMMON = `
 uniform mat4 uVP; uniform vec3 uCam; uniform float uTime; uniform float uClip;
 uniform samplerCube uEnv; uniform sampler2D uLight; uniform sampler2D uNoise;
 uniform vec3 uFlash; uniform vec3 uFlashAt; uniform float uDim; uniform vec3 uEye; uniform float uNight; uniform float uBeat, uScroll, uHole, uFeed;
+#ifdef WILD
+uniform vec3 uSun, uSunC, uAmb, uZen, uHor, uHaze; uniform float uSeason, uBend, uLone, uMist; uniform vec2 uMid, uShift; uniform sampler2D uCells;
+#define SUN uSun
+#define AT(p) bend((p) + vec3(uShift.x, 0., uShift.y))
+#else
 const vec3 SUN = vec3(-0.4862, 0.6564, -0.5767);     // low through the cave mouth: everything is lit from behind
-#ifdef NEON
+#define AT(p) (p)
+#endif
+#ifdef WILD
+#define SUNC uSunC
+#elif defined(NEON)
 const vec3 DAY = vec3(3.0, 1.55, 2.5);
 #define SUNC (DAY * mix(vec3(1.), vec3(.30,.42,.85), uNight))
 #elif defined(PAPER)
@@ -46,7 +55,24 @@ vec3 stars(vec3 d){
 // the glow of the disc, felt by everything round it
 vec3 holeLight(vec3 p, vec3 n){ vec3 v = vec3(0., .34 + uHole * .5, 0.) - p; float d2 = dot(v, v); return vec3(1.0,.52,.22) * (3.4 + 7. * uFeed) * (.94 + .12 * uBeat) * sat(dot(n, v) / sqrt(d2) * .86 + .14) / (.7 + d2 * .42); }
 #endif
+#ifdef WILD
+// the flat board, wrapped round a ball centred on where you're looking (everwild.js)
+vec3 bend(vec3 p){ vec2 v = p.xz - uMid; float d = max(length(v), 1e-5), a = min(d * uBend, 2.6), h = 1. / uBend + p.y; v *= sin(a) * h / d; return vec3(v.x, cos(a) * h - 1. / uBend, v.y); }
+vec3 bendN(vec3 n, vec2 p){ vec2 u = p - uMid; float d = max(length(u), 1e-5), a = min(d * uBend, 2.6), k; u /= d; k = dot(n.xz, u); vec2 q = n.xz + u * (k * (cos(a) - 1.) + n.y * sin(a)); return vec3(q.x, n.y * cos(a) - k * sin(a), q.y); }
+ivec2 axial(vec2 p){ float r = p.y / .8660254; vec3 c = vec3(p.x - r * .5, r, 0.); c.z = -c.x - c.y; vec3 k = floor(c + .5), d = abs(k - c); if (d.x > d.y && d.x > d.z) k.x = -k.y - k.z; else if (d.y > d.z) k.y = -k.x - k.z; return ivec2(k.xy); }
+int key(ivec2 a){ return ((a.x + 48 * a.y) % 61 + 61) % 61; } // every copy of a cell has the same key
+bool inside(ivec2 a){ return uLone < .5 || max(max(abs(a.x), abs(a.y)), abs(a.x + a.y)) <= 4; }
+vec2 middle(ivec2 a){ return vec2(float(a.x) + float(a.y) * .5, float(a.y) * .8660254); }
+vec2 home(vec2 p){ if (uLone > .5) return p; ivec2 a = axial(p); return p - middle(a) + texelFetch(uCells, ivec2(key(a), 0), 0).xy; } // the same place on the one true board
+float away(vec2 p){ vec2 v = p - uMid; return max(abs(dot(v, vec2(7., -3.4641))), max(abs(dot(v, vec2(6.5, 4.3301))), abs(dot(v, vec2(-.5, 7.7942))))) / 61.; } // past .5 you're looking at a copy
+vec4 hash4(vec2 p){ return fract(sin(vec4(dot(p, vec2(127.1,311.7)), dot(p, vec2(269.5,183.3)), dot(p, vec2(419.2,371.9)), dot(p, vec2(71.7,211.3)))) * 43758.5453); }
+vec2 wind(vec2 p){ float g = sin(dot(p, vec2(.62, .35)) - uTime * 1.25) + .6 * sin(dot(p, vec2(-.4, 1.1)) - uTime * 2.1 + 1.3); return vec2(.9, .45) * (.16 + .20 * g); }
+vec3 air(vec3 c, vec3 p, vec2 pp){ vec3 G = normalize(p + vec3(0., 1. / uBend, 0.)), V = normalize(uCam - p); float rim = pow(1. - sat(dot(G, V)), 2.8), m = uLone > .5 ? 0. : smoothstep(.485, .60, away(pp)); c = mix(c, vec3(dot(c, vec3(.3,.59,.11))) * .5 + uHaze * .42, m * uMist); return mix(c, uHaze, sat(rim * .80)); }
+#endif
 vec3 sky(vec3 d){
+#ifdef WILD
+  float sy = d.y; vec3 w = mix(uHor, uZen, sy > 0. ? smoothstep(0., .62, sy) : smoothstep(0., -.85, sy) * .86); float sd = max(dot(d, uSun), 0.); return w + uSunC * (pow(sd, 700.) * 9. + pow(sd, 24.) * .16 + pow(sd, 5.) * .05);
+#endif
 #ifdef COSMOS
   return env(d, 0.) + stars(d);
 #endif
@@ -662,7 +688,7 @@ layout(location=0) in vec2 aQ; layout(location=4) in vec4 iA; layout(location=5)
 out vec2 q; flat out vec4 col; flat out float asp; flat out float soft; uniform float uLate;
 void main(){
   if ((iC.w > 7.) != (uLate > .5)) { gl_Position = vec4(2., 2., 2., 1.); return; } // (the hole bends most light; its jets are drawn afterwards, straight)
-  vec3 a = iA.xyz, b = iB.xyz, m = (a + b) * .5, ax = b - a; float L = length(ax); vec3 V = normalize(uCam - m);
+  vec3 a = AT(iA.xyz), b = AT(iB.xyz), m = (a + b) * .5, ax = b - a; float L = length(ax); vec3 V = normalize(uCam - m);
   vec3 u = L > 1e-4 ? ax / L : normalize(cross(vec3(0,1,0), V)); vec3 s = cross(u, V); float sl = length(s);
   if (sl < .05) { u = normalize(cross(vec3(0,1,0), V)); s = cross(V, u); L = 0.; } else s /= sl;
   if (L < 1e-4) s = normalize(cross(V, u));
@@ -684,7 +710,11 @@ void main(){
   if (col.w > 1.5) { // a shaft of light: soft across, fading along
     float x = q.x / (asp + 1.); o = vec4(col.rgb * pow(1. - min(abs(q.y), 1.), 1.7) * smoothstep(-1., -.2, x) * smoothstep(1., .3, x), 0.); return; }
   float d = length(vec2(max(abs(q.x) - asp, 0.), q.y));
-  float g = max(1. - d, 0.); o = vec4(col.rgb * (g * g * .6 + smoothstep(.34, .10, d) * soft), 0.);
+  float g = max(1. - d, 0.);
+#ifdef WILD
+  { float mx = max(col.r, max(col.g, col.b)), v = 1. - exp(-mx * (g * g * .55 + smoothstep(.34, .10, d) * soft * .9)); vec3 k = col.rgb / max(mx, .001); o = vec4((k * 1.25 + .10) * v, v * .72); return; } // by daylight, light has to cover what's behind it or it only looks white
+#endif
+  o = vec4(col.rgb * (g * g * .6 + smoothstep(.34, .10, d) * soft), 0.);
 }`;
 // small solid drops of jelly (sphere impostors)
 export const DROP_VS = `${HEAD}${COMMON}
@@ -737,7 +767,9 @@ void main(){
   col *= 1. - uVig * smoothstep(.12, .85, r2 * 1.7);
   // grade: cool shadows, warm lights
   float l = dot(col, vec3(.2126,.7152,.0722)); col = mix(vec3(l), col, uSat); 
-#ifdef PAPER
+#ifdef WILD
+  col *= mix(vec3(.97,.99,1.06), vec3(1.03,1.,.96), smoothstep(0., .6, l));
+#elif defined(PAPER)
   col = mix(col, col * col * (3. - 2. * min(col, 1.)), .42); col *= vec3(1.02,1.,.97); col *= .985 + .03 * fract(sin(dot(floor(gl_FragCoord.xy * .7), vec2(41.3, 289.1))) * 43758.5);
 #elif defined(NEON)
   col *= mix(vec3(1.02,.90,1.22), vec3(1.05,.98,1.02), smoothstep(0., .5, l)); col *= 1. - .045 * (.5 + .5 * sin(gl_FragCoord.y * 6.2832 * 260. / uRes.y));

@@ -13,6 +13,10 @@
 //! On an *orbiting* board (see `Orbit`) the hexagon's rings also turn. Laid out as circles, with
 //! ring r cut into 6r equal arcs, two cells share an edge exactly when they're neighbours in the
 //! hexagon, and that stays true however far each ring has turned.
+//!
+//! On a *wild* board (see `Geo`) the hexagon has no edge. Copies of it tile the plane, so walking off
+//! one side brings you back on another: every cell has six neighbours and nowhere is a corner. There,
+//! too, an empty cell with one side's pieces all round it is theirs: it fills in by itself.
 
 pub mod ai;
 
@@ -39,18 +43,48 @@ const fn dist(a: usize, b: usize) -> i32 {
     let dr = COORDS[a].1 as i32 - COORDS[b].1 as i32;
     (dq.abs() + dr.abs() + (dq + dr).abs()) / 2
 }
-const fn ring(d: i32) -> [u64; N] {
+/// The same, on a board that wraps round: the nearest of the seven copies of `b` that could be it.
+const fn wrap(a: usize, b: usize) -> i32 {
+    const S: [(i32, i32); 7] = [(0, 0), (9, -4), (4, 5), (-5, 9), (-9, 4), (-4, -5), (5, -9)];
+    let (mut best, mut k) = (99, 0);
+    while k < 7 {
+        let dq = COORDS[a].0 as i32 - COORDS[b].0 as i32 + S[k].0;
+        let dr = COORDS[a].1 as i32 - COORDS[b].1 as i32 + S[k].1;
+        let d = (dq.abs() + dr.abs() + (dq + dr).abs()) / 2;
+        if d < best { best = d; }
+        k += 1;
+    }
+    best
+}
+const fn ring(d: i32, wild: bool) -> [u64; N] {
     let mut out = [0u64; N];
     let mut a = 0;
     while a < N {
         let mut b = 0;
-        while b < N { if dist(a, b) == d { out[a] |= 1 << b; } b += 1; }
+        while b < N { if (if wild { wrap(a, b) } else { dist(a, b) }) == d { out[a] |= 1 << b; } b += 1; }
         a += 1;
     }
     out
 }
-pub const NEAR: [u64; N] = ring(1);
-pub const FAR: [u64; N] = ring(2);
+pub const NEAR: [u64; N] = ring(1, false);
+pub const FAR: [u64; N] = ring(2, false);
+
+/// Who is next to whom, and whether surrounded gaps fill in.
+pub struct Geo { pub near: [u64; N], pub far: [u64; N], pub fills: bool }
+pub static FLAT: Geo = Geo { near: NEAR, far: FAR, fills: false };
+pub static WILD: Geo = Geo { near: ring(1, true), far: ring(2, true), fills: true };
+impl Geo {
+    #[inline]
+    pub fn spread(&self, mut m: u64) -> u64 { let mut o = 0; while m != 0 { o |= self.near[m.trailing_zeros() as usize]; m &= m - 1; } o }
+    #[inline]
+    pub fn spread_far(&self, mut m: u64) -> u64 { let mut o = 0; while m != 0 { o |= self.far[m.trailing_zeros() as usize]; m &= m - 1; } o }
+    /// The empty cells that have only `mine` around them.
+    pub fn enclosed(&self, mine: u64, foe: u64, board: u64) -> u64 {
+        if !self.fills { return 0; }
+        let empty = board & !(mine | foe);
+        Bits(empty & self.spread(mine)).filter(|&i| self.near[i] & board & !mine == 0).fold(0, |m, i| m | 1 << i)
+    }
+}
 
 /// Every cell touching the set.
 #[inline]
@@ -135,16 +169,21 @@ pub struct Move { pub from: u8, pub to: u8 }
 impl Pos {
     /// Play a move; the result is from the other side's point of view.
     #[inline]
-    pub fn play(self, m: Move) -> Pos {
+    pub fn play(self, m: Move) -> Pos { self.play_on(&FLAT, m, 0) }
+    #[inline]
+    pub fn play_on(self, g: &Geo, m: Move, board: u64) -> Pos {
         let (f, t) = (m.from as usize, m.to as usize);
-        let flips = NEAR[t] & self.foe;
-        let keep = if NEAR[f] >> t & 1 == 1 { self.me } else { self.me & !(1 << f) };
-        Pos { me: self.foe & !flips, foe: keep | flips | 1 << t }
+        let flips = g.near[t] & self.foe;
+        let keep = if g.near[f] >> t & 1 == 1 { self.me } else { self.me & !(1 << f) };
+        let (mine, foe) = (keep | flips | 1 << t, self.foe & !flips);
+        Pos { me: foe, foe: mine | g.enclosed(mine, foe, board) }
     }
     #[inline]
-    pub fn stuck(self, board: u64) -> bool {
+    pub fn stuck(self, board: u64) -> bool { self.stuck_on(&FLAT, board) }
+    #[inline]
+    pub fn stuck_on(self, g: &Geo, board: u64) -> bool {
         let e = board & !(self.me | self.foe);
-        spread(self.me) & e == 0 && spread_far(self.me) & e == 0
+        g.spread(self.me) & e == 0 && g.spread_far(self.me) & e == 0
     }
 }
 
@@ -163,6 +202,18 @@ impl Pos {
     match ai::choose(Pos { me, foe }, board, skill as f32, seed as u64) { Some(m) => (m.from as i32) << 8 | m.to as i32, None => -1 }
 }
 
+// The same again for wild boards, with what fills in after a move.
+#[no_mangle] pub extern "C" fn wild_targets(from: u32, me: u64, foe: u64, board: u64) -> u64 {
+    if me >> from & 1 == 0 { return 0; }
+    (WILD.near[from as usize] | WILD.far[from as usize]) & board & !(me | foe)
+}
+#[no_mangle] pub extern "C" fn wild_near(i: u32) -> u64 { WILD.near[i as usize] }
+#[no_mangle] pub extern "C" fn wild_stuck(me: u64, foe: u64, board: u64) -> u32 { Pos { me, foe }.stuck_on(&WILD, board) as u32 }
+#[no_mangle] pub extern "C" fn wild_enclosed(me: u64, foe: u64, board: u64) -> u64 { WILD.enclosed(me, foe, board) }
+#[no_mangle] pub extern "C" fn wild_think(me: u64, foe: u64, board: u64, skill: u32, seed: u32) -> i32 {
+    match ai::choose_wild(Pos { me, foe }, board, skill as f32, seed as u64) { Some(m) => (m.from as i32) << 8 | m.to as i32, None => -1 }
+}
+
 /// An orbiting board after its `n`th turning; use it for each side's pieces and for the cells.
 #[no_mangle] pub extern "C" fn turned(m: u64, spins: u32, falls: u32, n: u32) -> u64 { let o = Orbit::unpack(spins, falls); o.turned(m) & !o.fallen(n) }
 /// `think` on an orbiting board, `clock` moves into the game.
@@ -175,6 +226,43 @@ mod tests {
     use super::*;
     fn at(q: i8, r: i8) -> usize { COORDS.iter().position(|&c| c == (q, r)).unwrap() }
     const ALL: u64 = (1 << N) - 1;
+
+    #[test]
+    fn wild_boards_have_no_edge() {
+        for i in 0..N {
+            assert_eq!((WILD.near[i].count_ones(), WILD.far[i].count_ones()), (6, 12));
+            assert_eq!(WILD.near[i] & WILD.far[i], 0);
+            assert_eq!(NEAR[i] & !WILD.near[i], 0); // everything that touched still does
+            for j in Bits(WILD.near[i]) { assert!(WILD.near[j] >> i & 1 == 1); assert_eq!((WILD.near[i] & WILD.near[j]).count_ones(), 2); }
+        }
+    }
+    #[test]
+    fn surrounded_gaps_fill_in() {
+        let c = at(4, 0); // a corner of the flat board, but not of this one
+        let round: Vec<usize> = Bits(WILD.near[c]).collect();
+        let all = WILD.near[c];
+        assert_eq!(WILD.enclosed(all, 0, ALL), 1 << c);
+        assert_eq!(WILD.enclosed(all & !(1 << round[0]), 1 << round[0], ALL), 0);
+        assert_eq!(FLAT.enclosed(NEAR[at(0, 0)], 0, ALL), 0);
+        // leaping out of the middle of your own ground leaves nothing behind
+        let to = Bits(WILD.far[c]).next().unwrap();
+        let n = Pos { me: all | 1 << c, foe: 0 }.play_on(&WILD, Move { from: c as u8, to: to as u8 }, ALL);
+        assert_eq!(n.foe, all | 1 << c | 1 << to);
+    }
+    #[test]
+    fn wild_games_finish() {
+        for seed in 0..6u64 {
+            let s: u64 = [at(3, 0), at(-3, 3), at(0, -3)].iter().fold(0, |m, &i| m | 1 << i);
+            let t: u64 = [at(-3, 0), at(3, -3), at(0, 3)].iter().fold(0, |m, &i| m | 1 << i);
+            let (mut p, mut n, mut quiet) = (Pos { me: s, foe: t }, 0, 0);
+            while !p.stuck_on(&WILD, ALL) && quiet < QUIET_LIMIT {
+                let m = ai::choose_wild(p, ALL, 40.0, seed * 1000 + n).unwrap();
+                assert!(p.me >> m.from & 1 == 1 && (p.me | p.foe) >> m.to & 1 == 0 && (WILD.near[m.from as usize] | WILD.far[m.from as usize]) >> m.to & 1 == 1);
+                quiet = if WILD.near[m.from as usize] >> m.to & 1 == 1 { 0 } else { quiet + 1 };
+                p = p.play_on(&WILD, m, ALL); n += 1; assert!(p.me & p.foe == 0 && n < 400);
+            }
+        }
+    }
 
     #[test] fn rings() {
         assert_eq!(NEAR[at(0, 0)].count_ones(), 6);

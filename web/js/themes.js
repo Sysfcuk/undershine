@@ -41,5 +41,16 @@ const ringfall = {
   pool: [[0.52, 0.27, 0.09], [0.10, 0.08, 0.40]], caustic: [0.05, 0.05, 0.28], flash: [[2.4, 1.4, 0.7], [0.7, 0.7, 2.2]],
   sides: ['Light', 'Void'], pieces: ['suns', 'voids'], spikes: 'Solar flare', rain: 'Dark rain', place: 'galaxy', tagline: 'Suns against voids, on rings that turn around a black hole.',
 };
-export const THEMES = [lake, synthwave, inkfold, ringfall];
+// a planet with no edges, where whoever holds the ground decides what season it is
+const everwild = {
+  id: 'everwild', name: 'Everwild', bar: '#8fc3e6', matte: true, wild: true,
+  gems: [[0.98, 0.34, 0.52], [1.0, 0.52, 0.20], [1.0, 0.80, 0.24], [0.64, 0.40, 1.0], [1.0, 0.76, 0.82]], // cherry, apricot, buttercup, lilac, blossom
+  jelly: [0.70, 0.88, 1.0],
+  tint: [[0.55, 0.95, 0.25], [0.45, 0.75, 1.0]],
+  spark: [[[2.2, 0.8, 1.2], [2.4, 1.5, 0.4], [1.5, 2.2, 0.5], [1.5, 0.9, 2.4]], [[1.0, 1.8, 2.6], [1.8, 2.2, 2.6], [1.0, 1.1, 2.6]]],
+  mote: [1.0, 0.95, 0.8], shaft: [0, 0, 0],
+  pool: [[0.05, 0.05, 0.01], [0.02, 0.05, 0.09]], caustic: [0, 0, 0], flash: [[1.4, 1.2, 0.6], [0.7, 1.1, 1.7]],
+  sides: ['Spring', 'Winter'], pieces: ['trees', 'snowflakes'], spikes: 'Brambles', rain: 'Snowfall', place: 'planet', tagline: 'Spring against winter, on a little planet with no edges.',
+};
+export const THEMES = [lake, synthwave, inkfold, ringfall, everwild];
 export const themeOf = (id) => THEMES.find((t) => t.id === id) || lake;

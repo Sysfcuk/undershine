@@ -32,6 +32,27 @@ export const ORBITS = [
   { id: 'spiral', name: 'Spiral', about: 'Two arms that wind themselves up', cells: board((q, r) => { const n = ring(q, r), a = (arc(q, r) * 2 + n * 0.11 + 0.08) % 1; return n && (n === 1 || a < 0.62); }), start: null, spin: [0, 1, 1, 1, 1], falls: [0, 0, 0, 0, 0] },
 ];
 { const b = ORBITS.at(-1), tips = bits(b.cells).filter((i) => RINGOF[i][0] === 4 && RINGOF[i][1] < 12).sort((x, y) => RINGOF[x][1] - RINGOF[y][1]); b.start = [tips[0], tips[2], tips.at(-1)].map((i) => COORDS[i]); }
+// Boards with no edge: the hexagon wraps round on itself, so every cell has six neighbours. An empty cell
+// with one side's pieces all round it fills in by itself.
+const WRAP = [[0, 0], [9, -4], [4, 5], [-5, 9], [-9, 4], [-4, -5], [5, -9]], apart = (a, b) => Math.min(...WRAP.map(([x, y]) => far(a[0] - b[0] + x, a[1] - b[1] + y)));
+const SPREAD = [[3, 0], [-3, 3], [0, -3]], lakes = (...cs) => { const h = cs.flatMap(([q, r]) => [[q, r], [-q, -r]]); return board((q, r) => !h.some(([a, b]) => a === q && b === r)); };
+const thirds = (list) => list.flatMap(([q, r]) => [[q, r], [r, -q - r], [-q - r, q]]); // the same three ways round
+// Nobody has a corner to hide in here, so everyone starts in pairs: a piece alone in the open is picked off
+// before the game has begun. Each second piece goes beside its partner, as far from the other side as it can.
+const paired = (cells) => {
+  const on = new Set(bits(cells).map((i) => String(COORDS[i]))); let best = null, far_ = 0;
+  for (const a of [[3, 0], [4, 0]]) for (const d of [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]]) {
+    const own = [...thirds([a]), ...thirds([[a[0] + d[0], a[1] + d[1]]])], foe = turnRound(own); if (!own.every((c) => on.has(String(c)))) continue;
+    const gap = own.reduce((t, c) => t + Math.min(...foe.map((f) => apart(c, f))), 0); if (gap > far_) { far_ = gap; best = own; }
+  }
+  return best;
+};
+export const WILDS = [
+  { id: 'evermore', name: 'Evermore', about: 'No edges, no corners, no lakes', cells: board(() => true), wild: true },
+  { id: 'greatlake', name: 'Great Lake', about: 'One wide water, land all round it', cells: board((q, r) => far(q, r) > 1), wild: true },
+  { id: 'dewponds', name: 'Dewponds', about: 'Little ponds all over the place', cells: lakes([0, 0], ...thirds([[2, -1], [4, -1]]).slice(0, 6)), wild: true },
+  { id: 'isthmus', name: 'Isthmus', about: 'Six lakes and the paths between', cells: lakes(...thirds([[2, 1], [3, 1]])), wild: true },
+].map((b) => ({ ...b, start: paired(b.cells) }));
 const dayRandom = (key) => { let s = key ^ 0x5bd1e995; return () => { s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d); s = Math.imul(s ^ (s >>> 12), 0x297a2d39); s ^= s >>> 15; return (s >>> 0) / 4294967296; }; };
 const joined = (cells) => { const all = bits(cells), seen = new Set([all[0]]), todo = [all[0]]; while (todo.length) { const [q, r] = COORDS[todo.pop()]; for (const j of all) if (!seen.has(j) && far(COORDS[j][0] - q, COORDS[j][1] - r) === 1) { seen.add(j); todo.push(j); } } return seen.size === all.length; };
 /** The day's moving board: its own gaps, its own spins, and perhaps a ring that won't last. */
@@ -41,6 +62,14 @@ export function dailyOrbit(date = new Date()) {
     const holes = new Set(), n = Math.floor(rnd() * 6); while (holes.size < n * 2) { const r = 1 + Math.floor(rnd() * 4), k = Math.floor(rnd() * 6 * r); if (r === 4 && k % 4 === 0) continue; holes.add(LOOP[r][k]); holes.add(LOOP[r][(k + 3 * r) % (6 * r)]); }
     const cells = board((q, r) => ring(q, r) && !holes.has(at(q, r))), spin = [0, 1, 2, 3, 4].map((r) => (r ? (rnd() < 0.68 ? 1 : -1) : 0)), a = 4 + Math.floor(rnd() * 3); const falls = [0, rnd() < 0.6 ? a : 0, rnd() < 0.35 ? a + 4 + Math.floor(rnd() * 3) : 0, 0, 0];
     if (joined(cells)) return { id: 'daily-orbit', key, name: 'Daily', about: date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' }), cells, start: CORNERS, spin, falls };
+  }
+}
+/** The day's world: its own scatter of lakes, kept clear of where the sides begin. */
+export function dailyWild(date = new Date()) {
+  const key = date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate(), rnd = dayRandom(key * 11 + 5);
+  for (;;) {
+    const h = [], n = 3 + Math.floor(rnd() * 6), home = [...SPREAD, ...turnRound(SPREAD)]; while (h.length < n) { const c = COORDS[Math.floor(rnd() * 61)]; if (home.some((s) => apart(s, c) < 1) || h.some((s) => String(s) === String(c))) continue; h.push(c); }
+    const cells = lakes(...h), start = paired(cells); if (start && joined(cells) && bits(cells).every((i) => bits(cells).filter((j) => apart(COORDS[i], COORDS[j]) === 1).length > 2)) return { id: 'daily-wild', key, name: 'Daily', about: date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' }), cells, start, wild: true };
   }
 }
 /** A new board every day, the same for everyone. */
@@ -61,6 +90,7 @@ export class Game {
     this.cells = b.cells; this.grounds = [this.cells]; this.lastAt = -1; this.spins = b.spin ? b.spin.slice(1).reduce((m, v, k) => m | ((v + 1) << (4 * k)), 0) : 0; this.falls = b.spin ? b.falls.slice(1).reduce((m, v, k) => m | (v << (8 * k)), 0) : 0;
   }
   get moving() { return !!this.board.spin; }
+  get wild() { return !!this.board.wild; }
   /** Moves until the rings next turn (counting the one about to be played). */
   get until() { return EVERY - (this.log.length % EVERY); }
   /** Which ring goes at the coming turning, if any. */
@@ -68,7 +98,7 @@ export class Game {
   /** Where a cell is after one turning. */
   turned(i) { const [r, k] = RINGOF[i], n = 6 * r; return r ? LOOP[r][(k + this.board.spin[r] + n) % n] : i; }
   /** What the opponent needs to know to think. */
-  ask(skill) { return { me: this.p[this.turn], foe: this.p[1 - this.turn], board: this.cells, skill: Math.round(skill), moving: this.moving, spins: this.spins, falls: this.falls, clock: this.log.length }; }
+  ask(skill) { return { me: this.p[this.turn], foe: this.p[1 - this.turn], board: this.cells, skill: Math.round(skill), wild: this.wild, moving: this.moving, spins: this.spins, falls: this.falls, clock: this.log.length }; }
   revolve() { // the rings turn; one may fall
     const n = this.log.length / EVERY, gone = this.board.falls.indexOf(n, 1), lost = gone > 0 ? LOOP[gone].filter((i) => (this.cells >> BigInt(i)) & 1n) : [], toll = [0, 1].map((s) => lost.filter((i) => this.owner(i) === s).length), t = (m) => U(this.core.turned(m, this.spins, this.falls, n));
     this.p = [t(this.p[0]), t(this.p[1])]; this.cells = t(this.cells); this.lastAt = lost.includes(this.lastAt) ? -1 : this.turned(this.lastAt); return { spin: this.board.spin, gone, lost, toll };
@@ -76,15 +106,17 @@ export class Game {
   get empty() { return this.cells & ~(this.p[0] | this.p[1]); }
   score(s) { return count(this.p[s]); }
   owner(i) { return (this.p[0] >> BigInt(i)) & 1n ? 0 : (this.p[1] >> BigInt(i)) & 1n ? 1 : -1; }
-  targets(i, s = this.turn) { return bits(U(this.core.targets(i, this.p[s], this.p[1 - s], this.cells))); }
-  isStep(a, b) { return !!((U(this.core.near(a)) >> BigInt(b)) & 1n); }
-  flips(to, s = this.turn) { return bits(U(this.core.near(to)) & this.p[1 - s]); }
+  targets(i, s = this.turn) { return bits(U((this.wild ? this.core.wild_targets : this.core.targets)(i, this.p[s], this.p[1 - s], this.cells))); }
+  near(i) { return U((this.wild ? this.core.wild_near : this.core.near)(i)); }
+  isStep(a, b) { return !!((this.near(a) >> BigInt(b)) & 1n); }
+  flips(to, s = this.turn) { return bits(this.near(to) & this.p[1 - s]); }
   /** Play a move. Returns what the stage needs to show it. */
   play(from, to) {
     const s = this.turn, step = this.isStep(from, to), flips = this.flips(to), f = mask(flips); this.p[s] = (step ? this.p[s] : this.p[s] & ~bit(from)) | bit(to) | f; this.p[1 - s] &= ~f; this.quiet = step ? 0 : this.quiet + 1;
-    const o = { from, to, step, flips, side: s, fill: null, turning: null }; this.log.push([from, to]); this.lastAt = to; this.turn = 1 - s;
+    const o = { from, to, step, flips, side: s, grown: [], fill: null, turning: null }; this.log.push([from, to]); this.lastAt = to; this.turn = 1 - s;
+    if (this.wild) { const g = U(this.core.wild_enclosed(this.p[s], this.p[1 - s], this.cells)); this.p[s] |= g; o.grown = bits(g); if (g) this.quiet = 0; }
     if (this.empty && this.moving && this.log.length % EVERY === 0) o.turning = this.revolve();
-    if (!this.empty) this.over = true; else if (this.core.stuck(this.p[1 - s], this.p[s], this.cells)) { o.fill = bits(this.empty); this.p[s] |= this.empty; this.over = true; } else if (this.quiet >= QUIET_LIMIT) { this.over = true; o.quiet = true; }
+    if (!this.empty) this.over = true; else if ((this.wild ? this.core.wild_stuck : this.core.stuck)(this.p[1 - s], this.p[s], this.cells)) { o.fill = bits(this.empty); this.p[s] |= this.empty; this.over = true; } else if (this.quiet >= QUIET_LIMIT) { this.over = true; o.quiet = true; }
     this.snaps.push([...this.p]); this.grounds.push(this.cells); return o;
   }
   /** Go back `n` turns. */
