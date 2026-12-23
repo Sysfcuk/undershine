@@ -3,11 +3,11 @@ import { createRenderer, COORDS, CELLS, LOOP, RINGOF, TOP_TIER } from './render.
 import { createStage } from './stage.js';
 import { createAudio } from './audio.js';
 import { THEMES, themeOf } from './themes.js';
-import { BOARDS, ORBITS, WILDS, EVERY, CORE, Game, bits, daily, dailyOrbit, dailyWild } from './game.js';
+import { BOARDS, ORBITS, WILDS, LIGHTS, EVERY, CORE, Game, bits, daily, dailyOrbit, dailyWild, dailyLit } from './game.js';
 
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)], body = document.body, canvas = $('#view');
 const KEY = 'undershine';
-const S = Object.assign({ music: true, sfx: true, numbers: true, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, brisk: false, gfx: 'auto', theme: 'lake', tier: matchMedia('(pointer: coarse)').matches ? 2 : 3, opp: 'even', board: 'lagoon', orbit: 'infall', orbited: 0, planet: 'evermore', wilded: 0, side: 0, rating: 14, taught: false, record: {}, save: null }, (() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })());
+const S = Object.assign({ music: true, sfx: true, numbers: true, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, brisk: false, gfx: 'auto', theme: 'lake', tier: matchMedia('(pointer: coarse)').matches ? 2 : 3, opp: 'even', board: 'lagoon', orbit: 'infall', orbited: 0, planet: 'evermore', wilded: 0, string: 'pinwheel', strung: 0, side: 0, rating: 14, taught: false, record: {}, save: null }, (() => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } })());
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* private mode */ } };
 
 const LEVELS = [
@@ -19,12 +19,12 @@ const LEVELS = [
   { id: 'expert', name: 'Expert', about: 'Very hard to beat', skill: 94 },
   { id: 'two', name: 'Two players', about: 'Take turns on this screen' },
 ];
-const NAMES = { bolt: 'Lightning', wave: 'Shockwave', meteor: 'Meteor fall', prism: 'Prism', spikes: 'Crystal surge', freeze: 'Deep freeze', resonate: 'Resonance', plunge: 'Undertow', vortex: 'Whirlwind', comet: 'Ricochet', geyser: 'Geyser', rockets: 'Skyrockets', crush: 'Implosion', tendril: 'Tendrils', rain: 'Slime rain', bubble: 'Bubble up', loop: 'Ring of fire', nova: 'Supernova', siphon: 'Siphon', warp: 'Gravity wave', petals: 'Blossom storm', thaw: 'The thaw', vines: 'Wild vines', rainbow: 'Rainbow', butterflies: 'Butterflies', blizzard: 'Blizzard', snowball: 'Snowball', icicles: 'Icicles', aurora: 'Northern lights', frostbite: 'Frostbite' };
+const NAMES = { bolt: 'Lightning', wave: 'Shockwave', meteor: 'Meteor fall', prism: 'Prism', spikes: 'Crystal surge', freeze: 'Deep freeze', resonate: 'Resonance', plunge: 'Undertow', vortex: 'Whirlwind', comet: 'Ricochet', geyser: 'Geyser', rockets: 'Skyrockets', crush: 'Implosion', tendril: 'Tendrils', rain: 'Slime rain', bubble: 'Bubble up', loop: 'Ring of fire', nova: 'Supernova', siphon: 'Siphon', warp: 'Gravity wave', petals: 'Blossom storm', thaw: 'The thaw', vines: 'Wild vines', rainbow: 'Rainbow', butterflies: 'Butterflies', blizzard: 'Blizzard', snowball: 'Snowball', icicles: 'Icicles', aurora: 'Northern lights', frostbite: 'Frostbite', current: 'Lights up', mistletoe: 'Mistletoe', ribbons: 'Ribbons', spiral: 'Neon spiral', sign: 'Neon star', blackout: 'Lights out', baubles: 'Baubles', stampede: 'Stampede', flake: 'Snowflake', lasso: 'Fairy lights' };
 let SIDE = themeOf(S.theme).sides, side = SIDE.map((s) => s.toLowerCase()); // what this theme calls the two sides
 const level = () => LEVELS.find((l) => l.id === S.opp) || LEVELS[0];
 const dayOf = (key) => key ? new Date(Math.floor(key / 1e4), Math.floor(key / 100) % 100 - 1, key % 100) : new Date();
-const boardOf = (id, key) => id === 'daily' ? daily(dayOf(key)) : id === 'daily-orbit' ? dailyOrbit(dayOf(key)) : id === 'daily-wild' ? dailyWild(dayOf(key)) : [...BOARDS, ...ORBITS, ...WILDS].find((b) => b.id === id) || BOARDS[1];
-const rings = () => S.theme === 'ringfall', wild = () => S.theme === 'everwild', slot = () => rings() ? 'orbit' : wild() ? 'planet' : 'board', chosen = () => boardOf(S[slot()]), has = (m) => (i) => !!((m >> BigInt(i)) & 1n); // (ringfall and everwild keep their own boards, and remember their own choice)
+const boardOf = (id, key) => id === 'daily' ? daily(dayOf(key)) : id === 'daily-orbit' ? dailyOrbit(dayOf(key)) : id === 'daily-wild' ? dailyWild(dayOf(key)) : id === 'daily-lit' ? dailyLit(dayOf(key)) : [...BOARDS, ...ORBITS, ...WILDS, ...LIGHTS].find((b) => b.id === id) || BOARDS[1];
+const rings = () => S.theme === 'ringfall', wild = () => S.theme === 'everwild', glim = () => S.theme === 'glimmerwood', slot = () => rings() ? 'orbit' : wild() ? 'planet' : glim() ? 'string' : 'board', chosen = () => boardOf(S[slot()]), has = (m) => (i) => !!((m >> BigInt(i)) & 1n); // (ringfall, everwild and glimmerwood have boards of their own, and each remembers its own choice)
 
 let R, st, core; const audio = createAudio(null, S.theme), neon = () => S.theme === 'synthwave', colour = (v) => getComputedStyle(body).getPropertyValue(v).trim();
 let game = null, me = 0, two = false, opp = 'even', gen = 0, busy = false, sel = -1, tg = [], aim = -1, kb = -1, hinted = null, demo = false, skip = null;
@@ -55,17 +55,20 @@ function dial(live) {
   st.foretell(game.board.spin, game.over ? 0 : n === 1 ? 1 : 0.16, gone);
 }
 const labels = $('#labels'), tags = new Map();
-function numbers() { labels.querySelectorAll('b').forEach((b) => b.remove()); tags.clear(); if (sel < 0 || !S.numbers) return; for (const t of tg) { const n = game.flips(t).length; if (n) { const b = document.createElement('b'); b.textContent = '+' + n; labels.append(b); tags.set(t, b); } } place(); }
+function numbers() { labels.querySelectorAll('b').forEach((b) => b.remove()); tags.clear(); if (sel < 0 || !S.numbers) return; for (const t of tg) { const n = game.flips(t, game.turn, sel).length; if (n) { const b = document.createElement('b'); b.textContent = '+' + n; labels.append(b); tags.set(t, b); } } place(); }
 function place() { for (const [i, b] of tags) { const [x, y] = st.project(i, 0.12); b.style.transform = `translate(${x * innerWidth}px, ${y * innerHeight}px)`; b.classList.toggle('hot', i === aim); } }
 function float(i, text, s) { const e = document.createElement('em'), [x, y] = st.project(i, 1.1); e.textContent = text; e.style.setProperty('--c', s ? 'var(--jelly)' : 'var(--shard)'); e.style.left = `calc(${x * 100}% - 24px)`; e.style.top = y * 100 + '%'; labels.append(e); setTimeout(() => e.remove(), 1200); }
 const who = () => { const foe = LEVELS.find((l) => l.id === opp).name; [0, 1].forEach((s) => { $('#l' + s).textContent = two ? (game.turn === s && !game.over ? 'Your move' : SIDE[s]) : s === me ? 'You' : foe; }); };
-let coachT = 0; const coach = (t, ms = 0) => { clearTimeout(coachT); const c = $('#coach'); if (t) c.textContent = t; c.classList.toggle('on', !!t); if (t && ms) coachT = setTimeout(() => c.classList.remove('on'), ms); };
+let ran = false, coachT = 0; const coach = (t, ms = 0) => { clearTimeout(coachT); const c = $('#coach'); if (t) c.textContent = t; c.classList.toggle('on', !!t); if (t && ms) coachT = setTimeout(() => c.classList.remove('on'), ms); };
 function teach(what) {
   if (demo) return; if (game.moving && what === 'turn' && S.orbited < 3) { // the rings need a word of their own, once each
     if (game.doomed > 0 && S.orbited < 3 && game.until <= 2) { S.orbited = 3; keep(); return coach('The inner ring is about to fall in, with everything on it. Get out while you can.', 7000); }
     if (S.orbited < 1 && game.until === 1) { S.orbited = 1; keep(); return coach('The rings turn after this move, so your neighbours will change. The arrows show which way.', 7000); } }
   if (game.wild && what === 'turn' && S.wilded < 1 && game.log.length > 1) { S.wilded = 1; keep(); return coach(`There’s no edge here. Go off one side and you come back round on the other.${wild() ? ' Drag to roll the planet.' : ''}`, 7000); }
-  if (S.taught || two) return; const turns = Math.floor(game.log.length / 2), cap = bits(game.p[me]).some((i) => game.targets(i).some((t) => game.flips(t).length));
+  if (game.lit && S.strung < 2) {
+    if (what === 'turn' && S.strung < 1 && game.log.length > 1) { S.strung = 1; keep(); return coach('The strings are wired together. Land on one and your light runs along it, turning everyone, until it meets a gap.', 8000); }
+    if (what === 'took' && game.log.at(-1) && ran) { S.strung = 2; keep(); return coach('Your light ran along the string and stopped at the first gap.', 5000); } }
+  if (S.taught || two) return; const turns = Math.floor(game.log.length / 2), cap = bits(game.p[me]).some((i) => game.targets(i).some((t) => game.flips(t, me, i).length));
   if (what === 'turn') { if (turns === 0) coach(`Your move. Tap one of your ${themeOf(S.theme).pieces[me]} to pick it up.`); else if (cap && !teach.took) coach('You can reach them. Land beside enemies to turn them to your side.'); else if (turns >= 5) { S.taught = true; keep(); coach(''); } else coach(''); }
   if (what === 'pick') coach(turns === 0 ? 'Gold cells are a step away: grow a new piece there. Blue cells are a leap: the whole piece moves.' : cap && !teach.took ? 'The number is how many you’ll turn.' : '');
   if (what === 'took' && !teach.took) { teach.took = true; coach('Every enemy touching your landing cell joins you.', 4200); }
@@ -79,8 +82,8 @@ function marks() {
   if (kb >= 0 && !m.has(kb)) m.set(kb, [3, 0.45]); else if (kb >= 0 && kb !== sel) m.set(kb, [m.get(kb)[0], 1, 1]);
   st.marks(m);
 }
-function pick(i) { sel = i; aim = -1; tg = i >= 0 ? game.targets(i) : []; st.choose(i); st.fear([]); st.focusOn = null; if (i >= 0) { st.show(i, 1.9); audio.pick(game.turn); hinted = hinted && hinted[0] === i ? hinted : null; teach('pick'); if (hinted) aimAt(hinted[1]); } marks(); numbers(); }
-function aimAt(i) { if (i === aim) return; aim = tg.includes(i) ? i : -1; st.fear(aim >= 0 ? game.flips(aim) : []); st.focusOn = aim >= 0 ? aim : null; if (aim >= 0) audio.hover(); marks(); place(); }
+function pick(i) { sel = i; aim = -1; tg = i >= 0 ? game.targets(i) : []; st.choose(i); st.fear([]); st.foresee(-1, null); st.focusOn = null; if (i >= 0) { st.show(i, 1.9); audio.pick(game.turn); hinted = hinted && hinted[0] === i ? hinted : null; teach('pick'); if (hinted) aimAt(hinted[1]); } marks(); numbers(); }
+function aimAt(i) { if (i === aim) return; aim = tg.includes(i) ? i : -1; st.fear(aim >= 0 ? game.flips(aim, game.turn, sel) : []); st.foresee(aim, aim >= 0 && game.lit ? game.runs(aim, game.isStep(sel, aim) ? -1 : sel) : null); st.focusOn = aim >= 0 ? aim : null; if (aim >= 0) audio.hover(); marks(); place(); }
 /** Tap a cell: choose, play, or grow into it from next door. */
 function tap(i, was = -1) {
   if (!mine()) return; if (i < 0) return pick(-1);
@@ -90,7 +93,7 @@ function tap(i, was = -1) {
   audio.no(); if (game.owner(i) >= 0) st.nudge(i); pick(-1);
 }
 async function go(from, to) {
-  const g = gen, s = game.turn; if (sel >= 0) { sel = -1; tg = []; } aim = -1; hinted = null; kb = kb >= 0 ? to : -1; numbers(); st.fear([]); st.choose(-1); st.focusOn = to; busy = true; const o = game.play(from, to); marks(); $('[data-do=hint]').disabled = true; if (!S.taught) coach('');
+  const g = gen, s = game.turn; if (sel >= 0) { sel = -1; tg = []; } aim = -1; hinted = null; kb = kb >= 0 ? to : -1; numbers(); st.fear([]); st.foresee(-1, null); st.choose(-1); st.focusOn = to; busy = true; const o = game.play(from, to); ran = !!o.runs?.some((r) => r.some((i, k) => k && o.flips.includes(i))); marks(); $('[data-do=hint]').disabled = true; if (!S.taught) coach('');
   if (!demo) save();
   const jump = o.flips.length ? setTimeout(() => {}, 0) : 0; clearTimeout(jump); st.calm = S.calm; await st.move({ ...o, plain: demo }); if (g !== gen) return;
   st.focusOn = null; if (o.flips.length && !demo) { float(to, '+' + o.flips.length, s); if (s === me && !two) teach('took'); }
@@ -115,13 +118,13 @@ function begin(b, o = {}) {
   for (const [f, t] of o.log || []) game.play(f, t);
   st.speed = S.brisk ? 1.6 : 1; st.sound = audio; $$('#labels > *').forEach((e) => e.remove()); tags.clear(); coach(''); skip = null; body.classList.remove('cine');
   who();
-  screen('game'); layout(); st.orbit.yaw = 0; st.orbit.el = innerHeight > innerWidth * 1.2 ? 1.0 : rings() ? 0.76 : wild() ? 0.92 : 0.86; st.orbit.zoom = 1; st.edgeless = game.wild; st.setBoard(has(game.cells), (i) => game.owner(i)); st.view('play', {}, 2.2); audio.scene('play'); hud(); canvas.focus({ preventScroll: true });
+  screen('game'); layout(); st.orbit.yaw = 0; st.orbit.el = innerHeight > innerWidth * 1.2 ? 1.0 : rings() ? 0.76 : wild() ? 0.92 : glim() ? 0.62 : 0.86; st.orbit.zoom = 1; st.edgeless = game.wild; st.strings = b.strings; st.setBoard(has(game.cells), (i) => game.owner(i)); st.view('play', {}, 2.2); audio.scene('play'); hud(); canvas.focus({ preventScroll: true });
   const g = gen; busy = true; st.wait(o.log ? 0.8 : 1.25).then(() => { if (g === gen) { busy = false; next(); } });
 }
 function home() {
   gen++; busy = false; game = null; sel = -1; tg = []; hinted = null; kb = -1; dial(); numbers(); coach(''); body.classList.remove('cine'); screen('home'); layout(); audio.scene('title'); labelsHome(); attract();
 }
-function attract() { gen++; demo = true; const b = chosen(); game = new Game(core, b, 0); me = 0; st.sound = null; st.speed = 0.85; const g = gen; for (let k = 0; k < 14; k++) { const a = game.ask(26), r = (Math.random() * 1e9) >>> 0, m = a.moving ? core.think_orbit(a.me, a.foe, a.board, 26, r, a.spins, a.falls, a.clock) : (a.wild ? core.wild_think : core.think)(a.me, a.foe, a.board, 26, r); if (m < 0 || game.over) break; game.play(m >> 8, m & 255); } if (game.over) return attract(); st.edgeless = game.wild; st.setBoard(has(game.cells), (i) => game.owner(i), true); st.view('title', {}, 1.6); st.wait(2.5).then(() => g === gen && demoTurn(g)); }
+function attract() { gen++; demo = true; const b = chosen(); game = new Game(core, b, 0); me = 0; st.sound = null; st.speed = 0.85; const g = gen; for (let k = 0; k < 14; k++) { const a = game.ask(26), r = (Math.random() * 1e9) >>> 0, m = a.strings ? (game.string(), core.lit_think(a.me, a.foe, a.board, 26, r)) : a.moving ? core.think_orbit(a.me, a.foe, a.board, 26, r, a.spins, a.falls, a.clock) : (a.wild ? core.wild_think : core.think)(a.me, a.foe, a.board, 26, r); if (m < 0 || game.over) break; game.play(m >> 8, m & 255); } if (game.over) return attract(); st.edgeless = game.wild; st.strings = b.strings; st.setBoard(has(game.cells), (i) => game.owner(i), true); st.view('title', {}, 1.6); st.wait(2.5).then(() => g === gen && demoTurn(g)); }
 async function demoTurn(g) { if (g !== gen) return; if (game.over) { await st.wait(3); if (g === gen) attract(); return; } await st.wait(1.1); if (g !== gen) return; const m = await think(game, 34); if (g === gen && m.from >= 0) go(m.from, m.to); }
 
 let result = null;
@@ -187,7 +190,7 @@ addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && kb >= 0) { e.preventDefault(); return tap(kb, sel); }
   const d = DIRS[e.key]; if (!d || !game) return; e.preventDefault(); const all = bits(game.cells); if (kb < 0) kb = sel >= 0 ? sel : bits(game.p[game.turn])[0] ?? all[0]; else {
     const [x, y] = st.project(kb, 0), W = innerWidth / innerHeight; let b = -1, bs = 1e9; for (const i of all) { if (i === kb) continue; const [a, c] = st.project(i, 0), dx = (a - x) * W, dy = c - y, along = dx * d[0] + dy * d[1], off = Math.abs(dx * d[1]) + Math.abs(dy * d[0]); if (along < 0.01) continue; const s = along + off * 2.2; if (s < bs) { bs = s; b = i; } } if (b >= 0) kb = b; }
-  st.show(kb, 2); if (sel >= 0) aimAt(kb); marks(); const o = game.owner(kb), n = sel >= 0 && tg.includes(kb) ? game.flips(kb).length : -1; say(`${o < 0 ? 'Empty' : SIDE[o]}, ${game.moving ? `ring ${RINGOF[kb][0]}, place ${RINGOF[kb][1] + 1}` : `row ${COORDS[kb][1] + 5}, ${COORDS[kb][0] + 5}`}.${n >= 0 ? ` ${game.isStep(sel, kb) ? 'Step' : 'Leap'}${n ? `, turns ${n}` : ''}.` : ''}`);
+  st.show(kb, 2); if (sel >= 0) aimAt(kb); marks(); const o = game.owner(kb), n = sel >= 0 && tg.includes(kb) ? game.flips(kb, game.turn, sel).length : -1; say(`${o < 0 ? 'Empty' : SIDE[o]}, ${game.moving ? `ring ${RINGOF[kb][0]}, place ${RINGOF[kb][1] + 1}` : `row ${COORDS[kb][1] + 5}, ${COORDS[kb][0] + 5}`}.${n >= 0 ? ` ${game.isStep(sel, kb) ? 'Step' : 'Leap'}${n ? `, turns ${n}` : ''}.` : ''}`);
 });
 
 // ---------------------------------------------------------------- buttons and panels
@@ -197,7 +200,7 @@ const act = {
   continue: () => { const s = S.save; if (s) begin(boardOf(s.board, s.key), s); },
   side: () => { S.side = 1 - S.side; keep(); labelsHome(); }, menu: () => open('menu'),
   undo() { if (!game?.log.length || demo || game.over) return; const n = two ? 1 : game.turn === me ? 2 : 1; if (!two && game.log.length < n) return; gen++; busy = false; game.undo(n); sel = -1; tg = []; hinted = null; numbers(); $$('.busy').forEach((e) => e.classList.remove('busy')); body.classList.remove('cine'); audio.cine(false); st.setBoard(has(game.cells), (i) => game.owner(i), true); st.view('play', {}, 5); say('Taken back.'); shown.fill(-1); next(); },
-  async hint() { if (!mine()) return; const g = gen, n = game.log.length; pick(-1); const m = await think(game, 82); if (g !== gen || game.log.length !== n || m.from < 0) return; hinted = [m.from, m.to]; marks(); const k = game.flips(m.to).length; coach(k ? `This one turns ${k}.` : game.isStep(m.from, m.to) ? 'Grow here.' : 'Leap here.', 3500); },
+  async hint() { if (!mine()) return; const g = gen, n = game.log.length; pick(-1); const m = await think(game, 82); if (g !== gen || game.log.length !== n || m.from < 0) return; hinted = [m.from, m.to]; marks(); const k = game.flips(m.to, game.turn, m.from).length; coach(k ? `This one turns ${k}.` : game.isStep(m.from, m.to) ? 'Grow here.' : 'Leap here.', 3500); },
 };
 document.addEventListener('click', (e) => {
   audio.start(); const b = e.target.closest('button'); if (e.target.tagName === 'DIALOG') { const r = e.target.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close(); return; } if (!b) return; audio.tap();
@@ -211,6 +214,8 @@ $('#graph').addEventListener('pointerdown', (e) => { result.scrub = true; e.targ
 $$('[data-set]').forEach((el) => el.addEventListener('change', () => { const k = el.dataset.set; S[k] = el.type === 'checkbox' ? el.checked : el.value; keep(); apply(); if (k === 'numbers' && sel >= 0) numbers(); }));
 function apply() { audio.set('music', S.music ? 1 : 0); audio.set('sfx', S.sfx ? 1 : 0); if (st) { st.calm = S.calm; if (!demo) st.speed = S.brisk ? 1.6 : 1; R.setTier(S.gfx === 'auto' ? S.tier : +S.gfx); } }
 const hexes = (list, size, f) => list.map(([q, r], i) => { const x = (q + r / 2) * size, y = r * 0.866 * size, p = [...Array(6)].map((_, k) => { const a = (k / 6) * 6.2832 + 0.5236; return `${(x + Math.cos(a) * size * 0.54).toFixed(1)},${(y + Math.sin(a) * size * 0.54).toFixed(1)}`; }).join(' '); return `<polygon points="${p}" ${f(q, r, i)}/>`; }).join('');
+/** A board's strings of lights, in miniature. */
+const threads = (b, size) => (b.strings || []).map((s) => { const p = s.map((i) => { const [q, r] = COORDS[i]; return [(q + r / 2) * size, r * 0.866 * size]; }); return `<path d="M${p.map((v) => v.map((n) => n.toFixed(1)).join(' ')).join('L')}" style="fill:none;stroke:var(--sun);stroke-width:1.3;opacity:.75"/>${p.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.7" style="fill:var(--sun);stroke:none"/>`).join('')}`; }).join('');
 /** An orbiting board in miniature: its arcs, who starts where, and which way each ring goes. */
 function dish(b) {
   const near = b.start.map(String), away = b.start.map(([q, r]) => String([-q, -r])), at = (a, d) => `${(Math.cos(a) * d).toFixed(1)} ${(Math.sin(a) * d).toFixed(1)}`; let o = '';
@@ -218,7 +223,7 @@ function dish(b) {
   for (const r of [2, 4]) for (const s of [0, Math.PI]) { const d = r * 8.4 + 4.6, L = LOOP[r], h = s ? 3 * r : 0, k = [...Array(3 * r).keys()].map((q) => (q + Math.round(r * 0.75)) % (3 * r) + h).find((q) => has(b.cells)(L[q])) ?? h, a = k * Math.PI / (3 * r), w = 0.055 * b.spin[r] * 4 / r; o += `<path d="M${at(a - w, d - 2.4)}L${at(a + w, d)}L${at(a - w, d + 2.4)}" style="fill:none;stroke:var(--ink);stroke-width:1.7"/>`; }
   return `<svg viewBox="-43 -43 86 86">${o}<circle r="4.6" style="fill:#000;stroke:var(--sun);stroke-width:1.6"/></svg>`;
 }
-function thumb(b) { if (b.spin) return dish(b); const near = b.start.map(String), away = b.start.map(([q, r]) => String([-q, -r])); return `<svg viewBox="-47 -41 94 82">${hexes(bits(b.cells).map((i) => COORDS[i]), 9.6, (q, r) => `fill="${near.includes(`${q},${r}`) ? 'var(--shard)' : away.includes(`${q},${r}`) ? 'var(--jelly)' : 'var(--tile)'}"`)}</svg>`; }
+function thumb(b) { if (b.spin) return dish(b); const near = b.start.map(String), away = b.start.map(([q, r]) => String([-q, -r])); return `<svg viewBox="-47 -41 94 82">${hexes(bits(b.cells).map((i) => COORDS[i]), 9.6, (q, r) => `fill="${near.includes(`${q},${r}`) ? 'var(--shard)' : away.includes(`${q},${r}`) ? 'var(--jelly)' : 'var(--tile)'}"`)}${threads(b, 9.6)}</svg>`; }
 // ---------------------------------------------------------------- themes
 function colours() {
   const t = themeOf(S.theme); body.dataset.theme = t.id; $('meta[name=theme-color]').content = t.bar; $('#tagline').textContent = t.tagline; SIDE = t.sides; side = SIDE.map((s) => s.toLowerCase()); NAMES.spikes = t.spikes; NAMES.wave = t.wild ? 'Change of season' : 'Shockwave'; NAMES.rain = t.rain; labelsHome(); if (game && !demo) who();
@@ -235,12 +240,15 @@ function worlds() { $$('.world').forEach((b) => b.setAttribute('aria-pressed', b
 function labelsHome() { worlds(); $('#p-opp').textContent = level().name; $('#p-board').textContent = chosen().name; $('#p-side').textContent = S.opp === 'two' ? 'Both' : SIDE[S.side]; $('[data-do=side]').disabled = S.opp === 'two'; $('#playing').textContent = S.opp === 'two' ? 'Two players, one screen' : `against ${side[1 - S.side]}, ${level().name.toLowerCase()}`; $('#continue').hidden = !S.save; }
 function fillPanels() {
   $('#opps').innerHTML = LEVELS.map((l) => { const r = S.record[l.id]; return `<button class="opt" data-opp="${l.id}" aria-pressed="${S.opp === l.id}"><span><b>${l.name}</b><small>${l.about}</small></span><i>${r ? `${r.w} won, ${r.l} lost` : ''}</i></button>`; }).join('');
-  $('#maps').innerHTML = (rings() ? [...ORBITS, dailyOrbit()] : wild() ? [...WILDS, dailyWild()] : [boardOf('daily'), ...BOARDS]).map((b) => `<button class="map" data-board="${b.id}" aria-pressed="${chosen().id === b.id}">${thumb(b)}<b>${b.name}</b><small>${b.about}</small></button>`).join('');
+  $('#maps').innerHTML = (rings() ? [...ORBITS, dailyOrbit()] : wild() ? [...WILDS, dailyWild()] : glim() ? [...LIGHTS, dailyLit()] : [boardOf('daily'), ...BOARDS]).map((b) => `<button class="map" data-board="${b.id}" aria-pressed="${chosen().id === b.id}">${thumb(b)}<b>${b.name}</b><small>${b.about}</small></button>`).join('');
   $$('[data-set]').forEach((el) => { if (el.type === 'checkbox') el.checked = S[el.dataset.set]; else el.value = S[el.dataset.set]; });
   $$('.orbit-rule').forEach((e) => { e.hidden = !(rings() || (game?.moving && !demo)); }); if (rings()) { const a = boardOf('infall'); $('#r4').innerHTML = dish({ ...a, falls: [0, 0, 0, 0, 0], start: [] }).replace(/^<svg[^>]*>|<\/svg>$/g, ''); $('#r5').innerHTML = dish({ ...a, falls: [0, 1, 0, 0, 0], start: [] }).replace(/^<svg[^>]*>|<\/svg>$/g, ''); }
   $$('.wild-rule').forEach((e) => { e.hidden = !(wild() || (game?.wild && !demo)); }); $('#r6').innerHTML = `<circle r="25" style="fill:var(--cell);stroke:none"/><path d="M-13 -10a25 9 0 0 1 26 0M-24 6a26 9 0 0 0 48 0" style="stroke:var(--dim);stroke-width:1.5;opacity:.6"/><path d="M-32 4C-28 -16 28 -16 33 2m-9 -2l9 3l2 -9" style="stroke:var(--arrow);stroke-width:2.5"/>`;
   $('#r7').innerHTML = hexes([[0, 0], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]], 14, (q, r) => `fill="var(--shard)" ${q || r ? '' : 'opacity=".42"'}`) + '<path d="M0 -5v10M-5 0h10" style="stroke:var(--ink);stroke-width:2.5"/>';
-  const gem = (x, o = 1) => wild() ? `<g transform="translate(${x} 29)" style="opacity:${o}"><path d="M0 0v11" style="stroke:#7a4a28;stroke-width:3"/>${[[0, -7, 6], [-6, -2, 5], [6, -2, 5], [0, 0, 5]].map(([a, b, r]) => `<circle cx="${a}" cy="${b}" r="${r}" style="fill:var(--shard);stroke:none"/>`).join('')}</g>` : rings() ? `<circle cx="${x}" cy="29" r="10" style="fill:var(--shard);stroke:none;opacity:${o}"/>` : `<path d="M${x} ${S.theme === 'inkfold' ? '34l-5-10-13-7 14 1 4 6 4-6 14-1-13 7z' : neon() ? '7l9 19-9 13-9-13z' : '9l7 8v15l-7 6-7-6V17z'}" style="fill:var(--shard);stroke:none;opacity:${o}"/>`, blob = (x, y) => wild() ? `<path d="${[0, 60, 120].map((d) => { const a = (d * Math.PI) / 180, c = Math.sin(a) * 11, s = Math.cos(a) * 11; return `M${x - c} ${y - s}L${x + c} ${y + s}`; }).join('')}" style="stroke:var(--jelly);stroke-width:3"/>` : `<ellipse cx="${x}" cy="${y}" rx="10" ry="9.5" fill="var(--jelly)"/>`, cell = (x, y, f = 'var(--cell)') => hexes([[0, 0]], 30, () => `fill="${f}" transform="translate(${x} ${y})"`), arrow = (a, b, y = 6) => `<path d="M${a} ${y + 6}Q${(a + b) / 2} ${y - 9} ${b} ${y + 5}m-6 -5l6 5l-7 3" style="stroke:var(--arrow);stroke-width:2"/>`;
+  $$('.lit-rule').forEach((e) => { e.hidden = !(glim() || (game?.lit && !demo)); });
+  { const X = [12, 36, 60, 84, 108], c = (k, f) => `<circle cx="${X[k]}" cy="27" r="7.5" style="fill:var(${f});stroke:none"/>`; $('#r8').innerHTML = X.map((x, k) => hexes([[0, 0]], 22, () => `fill="var(${k === 0 ? '--cell1' : '--cell'})" transform="translate(${x} 27)"`)).join('') + '<path d="M12 27H108" style="stroke:var(--sun);stroke-width:2;stroke-dasharray:.1 4;stroke-linecap:round"/>' + c(0, '--shard') + c(1, '--jelly') + c(2, '--jelly') + c(4, '--jelly') + '<path d="M14 12H64m-6 -5l6 5l-6 5" style="stroke:var(--arrow);stroke-width:2.2"/>'; }
+  const petal = (x, o) => `<g transform="translate(${x} 26)" style="opacity:${o}"><path d="M0 4v13M0 13q6 -1 7 -6" style="stroke:#3ddc6a;stroke-width:2"/>${[0, 1, 2, 3, 4].map((k) => `<ellipse cx="0" cy="-6.4" rx="3.6" ry="5.4" transform="rotate(${k * 72})" style="fill:none;stroke:var(--shard);stroke-width:1.8"/>`).join('')}<circle r="1.8" style="fill:var(--sun);stroke:none"/></g>`, stag = (x, y) => `<path transform="translate(${x} ${y})" d="M-8 10V1Q-8 -1 -5 -1H3L6 -6M3 -1V10M-4 0V10M7 10M6 -6l5 1M6 -7l-1 -6M6 -7l4 -6M5 -10l-4 -2" style="stroke:var(--jelly);stroke-width:2.1"/>`;
+  const gem = (x, o = 1) => glim() ? petal(x, o) : wild() ? `<g transform="translate(${x} 29)" style="opacity:${o}"><path d="M0 0v11" style="stroke:#7a4a28;stroke-width:3"/>${[[0, -7, 6], [-6, -2, 5], [6, -2, 5], [0, 0, 5]].map(([a, b, r]) => `<circle cx="${a}" cy="${b}" r="${r}" style="fill:var(--shard);stroke:none"/>`).join('')}</g>` : rings() ? `<circle cx="${x}" cy="29" r="10" style="fill:var(--shard);stroke:none;opacity:${o}"/>` : `<path d="M${x} ${S.theme === 'inkfold' ? '34l-5-10-13-7 14 1 4 6 4-6 14-1-13 7z' : neon() ? '7l9 19-9 13-9-13z' : '9l7 8v15l-7 6-7-6V17z'}" style="fill:var(--shard);stroke:none;opacity:${o}"/>`, blob = (x, y) => glim() ? stag(x, y) : wild() ? `<path d="${[0, 60, 120].map((d) => { const a = (d * Math.PI) / 180, c = Math.sin(a) * 11, s = Math.cos(a) * 11; return `M${x - c} ${y - s}L${x + c} ${y + s}`; }).join('')}" style="stroke:var(--jelly);stroke-width:3"/>` : `<ellipse cx="${x}" cy="${y}" rx="10" ry="9.5" fill="var(--jelly)"/>`, cell = (x, y, f = 'var(--cell)') => hexes([[0, 0]], 30, () => `fill="${f}" transform="translate(${x} ${y})"`), arrow = (a, b, y = 6) => `<path d="M${a} ${y + 6}Q${(a + b) / 2} ${y - 9} ${b} ${y + 5}m-6 -5l6 5l-7 3" style="stroke:var(--arrow);stroke-width:2"/>`;
   $('#r1').innerHTML = [30, 60, 90].map((x) => cell(x, 30, x === 60 ? 'var(--cell1)' : undefined)).join('') + gem(30) + gem(60, 0.6) + arrow(33, 58, 2); $('#r2').innerHTML = [30, 60, 90].map((x) => cell(x, 30, x === 90 ? 'var(--cell2)' : undefined)).join('') + gem(30, 0.25) + gem(90) + arrow(33, 87, 4);
   $('#r3').innerHTML = [30, 60, 90].map((x) => cell(x, 30)).join('') + blob(30, 29) + gem(60) + blob(90, 29) + `<path d="M48 30h-6M72 30h6" style="stroke:var(--arrow);stroke-width:2.5"/>`;
 }

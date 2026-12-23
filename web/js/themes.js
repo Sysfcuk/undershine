@@ -52,5 +52,16 @@ const everwild = {
   pool: [[0.05, 0.05, 0.01], [0.02, 0.05, 0.09]], caustic: [0, 0, 0], flash: [[1.4, 1.2, 0.6], [0.7, 1.1, 1.7]],
   sides: ['Spring', 'Winter'], pieces: ['trees', 'snowflakes'], spikes: 'Brambles', rain: 'Snowfall', place: 'planet', tagline: 'Spring against winter, on a little planet with no edges.',
 };
-export const THEMES = [lake, synthwave, inkfold, ringfall, everwild];
+// a night walk through a wood strung with lights, wired in series: land on a string and the current runs
+const glimmerwood = {
+  id: 'glimmerwood', name: 'Glimmerwood', bar: '#070916', glim: true,
+  gems: [[1.0, 0.10, 0.34], [1.0, 0.22, 0.72], [0.60, 0.20, 1.0], [0.12, 0.46, 1.0], [1.0, 0.30, 0.10]], // ruby, fuchsia, violet, blue, coral
+  jelly: [1.0, 0.72, 0.36],
+  tint: [[0.95, 0.16, 0.62], [1.0, 0.54, 0.20]],
+  spark: [[[2.6, 0.4, 1.0], [1.5, 0.5, 2.6], [0.4, 1.2, 2.7], [2.6, 0.6, 1.9]], [[2.6, 1.7, 0.8], [2.5, 2.2, 1.6], [2.6, 1.2, 0.4]]],
+  mote: [0.7, 0.8, 1.0], shaft: [0, 0, 0],
+  pool: [[0.42, 0.07, 0.30], [0.46, 0.23, 0.08]], caustic: [0.30, 0.17, 0.05], flash: [[1.5, 0.45, 1.5], [1.6, 0.85, 0.36]],
+  sides: ['Blooms', 'Reindeer'], pieces: ['flowers', 'reindeer'], spikes: 'Icicles', rain: 'Falling lights', place: 'wood', tagline: 'Neon blooms against wire reindeer, in a wood strung with lights.',
+};
+export const THEMES = [lake, synthwave, inkfold, ringfall, everwild, glimmerwood];
 export const themeOf = (id) => THEMES.find((t) => t.id === id) || lake;

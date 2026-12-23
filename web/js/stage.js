@@ -3,6 +3,7 @@
 import { SLOTS, CELLS, COORDS, GEMS, JELLY, LOOP, RINGOF, GAP } from './render.js';
 import { WATER_Y } from './shaders.js';
 import { LATTICE, bendAt, groundAt, nearest, light } from './everwild.js';
+import { groundY, KINDS } from './glimmer.js';
 import { clamp, lerp, smooth, smoother, leanQuat, hash, norm, cross, mul, perspective, lookAt } from './gl.js';
 
 const TAU = Math.PI * 2, R0 = 0.46;
@@ -20,7 +21,7 @@ export function createStage(R, { calm = false } = {}) {
   // calm: no camera shake, hit-stop or slow-motion close-ups
   const L = R.lists, N = R.counts;
   const dress = () => { ({ tint: TINT, spark: SPARK, mote: MOTE, shaft: SHAFT, pool: POOL, caustic: CAUSTIC, flash: FLASH } = R.theme); }; dress();
-  const S = { time: 0, eye: [0, 9, 9], look: [0, 0, 0], roll: 0, fov: 0.62, dim: 1, flash: [0, 0, 0], flashAt: [0, 1, 0], focus: 12, blur: 1, bloom: 0.065, vig: 0.5, sat: 1.08, fade: 0, night: 0, hole: 0.19, inner: 1.05, reach: 1.4, feed: 0, mid: [0, 0], anchor: [0, 0], bend: 0.118, mist: 0.66, lone: true, season: 0, day: 0.3, sky: light(0.3, 0, 0), ripples: new Float32Array(32) };
+  const S = { time: 0, eye: [0, 9, 9], look: [0, 0, 0], roll: 0, fov: 0.62, dim: 1, flash: [0, 0, 0], flashAt: [0, 1, 0], focus: 12, blur: 1, bloom: 0.065, vig: 0.5, sat: 1.08, fade: 0, night: 0, hole: 0.19, inner: 1.05, reach: 1.4, feed: 0, share: 0.5, lit: 1, mid: [0, 0], anchor: [0, 0], bend: 0.118, mist: 0.66, lone: true, season: 0, day: 0.3, sky: light(0.3, 0, 0), ripples: new Float32Array(32) };
   let snd = new Proxy({}, { get: () => () => {} });
   let onCine = () => {}, beat = () => 0;
 
@@ -35,6 +36,8 @@ export function createStage(R, { calm = false } = {}) {
   // Everwild: `mid` is the spot on the endless plane that you're looking at, and the board's cells are taken
   // to be whichever copies are nearest the `anchor`, so that everything round a move is in one piece.
   const wild = () => !!R.theme.wild, round = () => wild() && !S.lone, near_ = (i) => (round() ? WRAPPED : NEAR)[i];
+  // Glimmerwood: strings of lights lie across the board, and the current runs along them.
+  const glim = () => !!R.theme.glim, strings = { list: [], hot: new Map() }, ghosts = []; let litTo = 1, shareTo = -1, chase = null;
   let midTo = null, midV = [0, 0], moving = 0, sweep = null;
   const out = (x, z) => Math.hypot(x - S.anchor[0], z - S.anchor[1]);
   /** Take the board from round a different spot. Nothing looks any different: every copy is drawn. */
@@ -67,6 +70,7 @@ export function createStage(R, { calm = false } = {}) {
     const c0 = (hash(seed * 3.1) * 5) | 0;
     // everwild: six clumps of blossom, or six arms of a snowflake (all that's kept here is their colour)
     if (wild()) return Array.from({ length: 6 }, (_, k) => ({ yaw: k * 1.2566, lean: 0, spin: 0, h: 0.8, r: 0.1, off: 0, c0, col: GEMS[(c0 + k) % 5], seed: hash(seed * 7 + k) * 9 + 0.01 }));
+    if (glim()) { const kind = (hash(seed * 5.3) * KINDS) | 0; return Array.from({ length: 6 }, (_, k) => ({ yaw: k * 1.2566, lean: 0, spin: 0, h: 0.8, r: 0.1, off: 0, c0, kind, col: GEMS[(c0 + (k % 2 ? 2 : 0)) % 5], seed: hash(seed * 7 + k) * 9 + 0.01 })); }
     // inkfold: a single crane (the other five parts are only ever felt)
     if (R.theme.id === 'inkfold') return Array.from({ length: 6 }, (_, k) => ({ yaw: k * 1.2566, lean: 0, spin: -0.75 + (hash(seed) - 0.5) * 1.5, h: k ? 0 : 0.80, r: k ? 0 : 0.70, off: 0, bird: true, col: GEMS[(c0 + k) % 5], seed: hash(seed * 7 + k) * 9 + 0.01 }));
     // ringfall: a small sun, its worlds going round it on tilted orbits
@@ -83,9 +87,10 @@ export function createStage(R, { calm = false } = {}) {
     const seed = serial++ * 1.37, c = cells[cell];
     const p = { side, cell, seed, x: c.x, y: 0, z: c.z, ride: 1, scale, scaleTo: 1, sv: 0, glow: 0, glowTo: 0, lift: 0, liftTo: 0, turn: 0, turnV: 0, shiver: 0, sad: 0, sadTo: 0, dead: false };
     if (side === SHARD) { p.set = crystalSet(seed); p.grow = p.set.map(() => scale); p.growTo = 1; p.wob = [0, 0]; p.wv = [0, 0]; }
-    else { p.slot = slots.pop() ?? 0; p.lean = [0, 0]; p.lv = [0, 0]; p.sq = 1; p.sqv = 0; p.vx = p.vy = p.vz = 0; p.px = p.x; p.pz = p.z; p.link = 1; p.linkTo = 1; p.nuc = [0, 0]; p.nt = [0, 0]; p.frost = 0; p.stretch = 0; p.grow = Array(6).fill(1); }
+    else { p.slot = slots.pop() ?? 0; p.lean = [0, 0]; p.lv = [0, 0]; p.sq = 1; p.sqv = 0; p.vx = p.vy = p.vz = 0; p.px = p.x; p.pz = p.z; p.link = 1; p.linkTo = 1; p.nuc = [0, 0]; p.nt = [0, 0]; p.frost = 0; p.stretch = 0; p.grow = Array(6).fill(1); p.yaw = p.yawTo = aside(seed); p.gait = 0; p.ph = 0; p.pitch = 0; }
     return p;
   }
+  const aside = (s, dx = hash(s * 9.1) - 0.5) => (dx < 0 ? Math.PI : 0) + (hash(s * 4.7) - 0.5) * 0.9; // reindeer stand side-on, more or less
   const drop = (p) => { if (p.dead) return; p.dead = true; if (p.side === BLOB) slots.push(p.slot); loose.delete(p); };
   const jiggle = (p, x, z, s = 0) => { if (p.side === BLOB) { p.lv[0] += x; p.lv[1] += z; p.sqv += s; } else { p.wv[0] += x * 0.6; p.wv[1] += z * 0.6; } };
 
@@ -102,6 +107,7 @@ export function createStage(R, { calm = false } = {}) {
         for (let k = 0; k < 2; k++) { p.wv[k] += (-p.wob[k] * 210 - p.wv[k] * 6) * dt; p.wob[k] += p.wv[k] * dt; }
         continue;
       }
+      if (glim()) p.yaw += Math.atan2(Math.sin(p.yawTo - p.yaw), Math.cos(p.yawTo - p.yaw)) * Math.min(1, dt * 7);
       // Jelly: each blob is a damped mass-spring in its softest modes (lean and squash), driven by its
       // own acceleration and coupled to the blobs it has fused with, so a knock travels through the colony.
       p.near.sort((a, b) => a[0] - b[0]); p.near.length = Math.min(6, p.near.length);
@@ -154,10 +160,32 @@ export function createStage(R, { calm = false } = {}) {
 
   // ---------------------------------------------------------------- moving a piece
   const height = (p) => (p.cell >= 0 && p.ride ? cells[p.cell].y : 0) + p.y;
+  /** In the wood: a flower's light runs through the grass and a new one catches; a reindeer simply jumps. */
+  async function walkOver(side, from, to, step, src, a, b, ux, uz) {
+    const p = step ? piece(side, to) : src;
+    if (side === SHARD) {
+      const cols = p.set.map((s) => s.col.map((v) => v * 2)), px = -uz, pz = ux, wig = (u, k) => [lerp(a.x, b.x, u) + px * Math.sin(u * 9 + k * 2.1) * 0.10 * Math.sin(u * Math.PI), 0.06, lerp(a.z, b.z, u) + pz * Math.sin(u * 9 + k * 2.1) * 0.10 * Math.sin(u * Math.PI)];
+      if (step) {
+        src.glow = 1.6; jiggle(src, ux * 5, uz * 5); await run(0.30, (u) => { for (let k = 0; k < 3; k++) { const hd = smooth(u * 1.15 - k * 0.05), tl = Math.max(0, hd - 0.45), P = []; for (let q = 0; q <= 8; q++) P.push(wig(lerp(tl, hd, q / 8), k)); path(P, 0.05, k ? cols[k] : [0.2, 2.2, 0.6], 1.1); } });
+        p.grow = p.grow.map(() => 0); loose.add(p); p.glow = 1.6; run(0.62, (u) => { p.grow = p.grow.map((_, k) => (k ? back((u * 0.62 - 0.12 - k * 0.055) / 0.24) : smooth(u * 3.4))); p.turn = (1 - smooth(u)) * -1.5; }).then(() => { p.grow = p.grow.map(() => 1); p.turn = 0; }); burst(b.x, b.y + 0.1, b.z, cols, 14, 1.7, { up: 0.6 }); await wait(0.16);
+      } else { // it folds, flies, and opens again
+        p.glow = 1.6; await run(0.14, (u) => { p.grow = p.grow.map((_, k) => 1 - (k ? 0.45 : 0.5) * smooth(u)); }); pieces[from] = null; loose.add(p); p.cell = -1; p.ride = 0; burst(a.x, a.y + 0.2, a.z, cols, 12, 1.6);
+        await run(0.46, (u) => { p.x = lerp(a.x, b.x, u); p.z = lerp(a.z, b.z, u); p.y = lerp(a.y, b.y, u) + 4 * u * (1 - u) * 1.25; p.turn = u * TAU * 2; for (let k = 0; k < 3; k++) spark(p.x + rand(-0.1, 0.1), p.y + 0.3 + rand(-0.1, 0.1), p.z, rand(-0.4, 0.4), rand(-0.6, 0.2), rand(-0.4, 0.4), pick(cols), 0.55, 0.026, { g: 0.8 }); });
+        run(0.34, (u) => { p.turn = (1 - smooth(u)) * -1.2; p.grow = p.grow.map((_, k) => lerp(k ? 0.55 : 0.5, 1, back(u))); }).then(() => { p.turn = 0; p.grow = p.grow.map(() => 1); }); burst(b.x, b.y + 0.3, b.z, cols, 18, 2.2, { up: 0.8 });
+      }
+    } else {
+      const H = step ? 0.62 : 1.35, T = step ? 0.42 : 0.56, gold = SPARK[1], dir = Math.atan2(uz, ux); if (step) { p.scale = 0.55; p.scaleTo = 1; p.x = p.px = a.x; p.z = p.pz = a.z; p.yaw = src.yaw; loose.add(p); p.ride = 0; jiggle(src, -ux * 4, -uz * 4, 3); }
+      p.yawTo = dir; p.stretch = -0.22; await wait(step ? 0.06 : 0.15); p.yaw = dir; if (!step) { pieces[from] = null; loose.add(p); p.cell = -1; p.ride = 0; thump(from, -1.2); } p.stretch = 0.10; burst(a.x, a.y + 0.08, a.z, gold, 8, 1.2);
+      await run(T, (u) => { p.x = lerp(a.x, b.x, u); p.z = lerp(a.z, b.z, u); p.y = lerp(a.y, b.y, u) + 4 * u * (1 - u) * H; p.gait = Math.sin(Math.min(1, u * 1.25) * Math.PI) * 0.95; p.ph = lerp(-1.5, 2.2, u); p.pitch = Math.cos(u * Math.PI) * (step ? 0.38 : 0.55); if (Math.random() < 0.9) spark(p.x - ux * 0.25, p.y + rand(0.1, 0.5), p.z - uz * 0.25, -ux * 0.4 + rand(-0.2, 0.2), rand(-0.4, 0.2), -uz * 0.4 + rand(-0.2, 0.2), pick(gold), 0.7, 0.024, { g: 0.7, tw: 1 }); });
+      p.gait = p.pitch = 0; p.stretch = 0; p.sqv -= step ? 5 : 9; p.yawTo = aside(p.seed, ux || 0.1); burst(b.x, b.y + 0.06, b.z, gold, step ? 9 : 18, step ? 1.4 : 2.1);
+    }
+    p.cell = to; p.ride = 1; p.y = 0; p.x = b.x; p.z = b.z; loose.delete(p); pieces[to] = p;
+  }
   async function travel(side, from, to, step) {
     const src = pieces[from], a = cells[from], b = cells[to], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l;
     snd.move(side, step);
-    if (wild()) { // a seed on the wind, or a snowball; to leap, up come the roots and over it goes
+    if (glim()) await walkOver(side, from, to, step, src, a, b, ux, uz);
+    else if (wild()) { // a seed on the wind, or a snowball; to leap, up come the roots and over it goes
       const p = step ? piece(side, to) : src, cols = src.set?.map((s) => s.col) || GEMS, w = side === BLOB;
       if (step) {
         p.grow = p.grow.map(() => 0); p.scale = p.scaleTo = 1; jiggle(src, ux * 6, uz * 6, 4); src.glow = 1;
@@ -204,7 +232,12 @@ export function createStage(R, { calm = false } = {}) {
   function turn(i, side, how = 'burst') {
     const old = pieces[i], c = cells[i]; if (!old || old.side === side) return;
     const y = c.y;
-    if (wild()) {
+    if (glim()) {
+      const p = piece(side, i), few = how === 'soft' ? 0.5 : 1, cols = side ? SPARK[1] : p.set.map((s) => s.col.map((v) => v * 2.2)); p.glow = 1.8; pieces[i] = p; loose.add(old); const g = old.grow.slice(); run(0.20, (u) => { old.grow = g.map((v) => v * (1 - smooth(u))); }).then(() => drop(old));
+      if (side === SHARD) { p.grow = p.grow.map(() => 0); run(0.66, (u) => { p.grow = p.grow.map((_, k) => (k ? back((u * 0.66 - 0.08 - k * 0.06) / 0.26) : smooth(u * 3.6))); p.turn = (1 - smooth(u)) * -2.4; }).then(() => { p.grow = p.grow.map(() => 1); p.turn = 0; }); }
+      else { p.grow = p.grow.map(() => 0); let v = 3.4; p.ph = 0.4; run(0.62, (u, dt) => { p.grow = p.grow.map((_, k) => smooth((u * 0.62 - k * 0.03) / 0.22)); v -= 11 * dt; p.y = Math.max(0, p.y + v * dt); p.gait = p.y > 0.02 ? 0.8 : 0; p.pitch = clamp(v * 0.13, -0.4, 0.45); }).then(() => { p.grow = p.grow.map(() => 1); p.y = p.gait = p.pitch = 0; p.sqv -= 5; }); }
+      burst(c.x, y + 0.45, c.z, cols, 24 * few, 2.8, { up: 0.8, g: 3 }); burst(c.x, y + 0.45, c.z, SPARK[1 - side], 8 * few, 1.6); if (how !== 'soft') ring(c.x, 0.08, c.z, 0.62, 0.4, cols[0], 0.05); flash(c.x, y + 0.7, c.z, FLASH[side], 1.1);
+    } else if (wild()) {
       const p = piece(side, i); p.grow = p.grow.map(() => 0); p.glow = 1.4; pieces[i] = p; old.dead_ = true; loose.add(old); const g = old.grow.slice(); run(0.22, (u) => { old.grow = g.map((v) => v * (1 - smooth(u))); if (old.side === BLOB) old.scaleTo = 0; }).then(() => drop(old));
       run(0.72, (u) => { p.grow = p.grow.map((_, k) => back((u * 0.72 - k * 0.05) / 0.42)); }).then(() => { p.grow = p.grow.map(() => 1); }); const few = how === 'soft' ? 0.5 : 1;
       if (side === SHARD) { for (let k = 0; k < 9 * few; k++) { const a = rand(0, TAU), v = rand(0.6, 2); chip(c.x + Math.cos(a) * 0.1, y + rand(0.2, 0.7), c.z + Math.sin(a) * 0.1, Math.cos(a) * v, rand(1, 3), Math.sin(a) * v, rand(0.014, 0.03), rand(4, 7), [0.55, 0.85, 1]); } puff(c.x, y + 0.15, c.z, 8 * few, 1.3); petals(c.x, y + 0.6, c.z, 16 * few, 1.6, p.set.map((s) => s.col), 1.8); jiggle(p, rand(-5, 5), rand(-5, 5)); }
@@ -332,10 +365,53 @@ export function createStage(R, { calm = false } = {}) {
     async frostbite(src, list, side) { // hoarfrost races over the ground and up the trunk
       snd.fx('freeze'); await Promise.all(list.map(async (i, k) => { await wait(k * 0.05); const a = cells[src], b = cells[i], yaw = Math.atan2(b.z - a.z, b.x - a.x); for (let q = 0; q < 7; q++) { const u = (q + 1) / 7.5; for (const m of [-1, 0, 1]) { const x = lerp(a.x, b.x, u) - Math.sin(yaw) * m * 0.10 * (1 + q * 0.2) + rand(-0.04, 0.04), z = lerp(a.z, b.z, u) + Math.cos(yaw) * m * 0.10 * (1 + q * 0.2) + rand(-0.04, 0.04), h = rand(5, 9), r = rand(0.018, 0.034), ln = m * 0.5; run(1.1, (v) => { const g = v < 0.16 ? back(v / 0.16) : 1 - smooth((v - 0.6) / 0.4); if (g > 0.01) frameChips.push([x, a.y - 0.02, z, r * g, h, [0.62, 0.88, 1.05], yaw + Math.PI / 2, ln]); }); } if (q % 2) snd.fx('crack'); await wait(0.028); } if (pieces[i]) pieces[i].shiver = 1; await wait(0.1); shake(0.08); turn(i, side); })); },
   });
+  // ---------------------------------------------------------------- the wood's own
+  const hue = (h, k = 1) => [0, 2 / 3, 1 / 3].map((o) => { const v = clamp(Math.abs((((h + o) % 1) + 1) % 1 * 6 - 3) - 1); return (v * v * 2.3 + 0.12) * k; });
+  const flat3 = (c, y) => { const [X, Y] = camAxes(); return (u, v) => [c.x + X[0] * u + Y[0] * v, y + X[1] * u + Y[1] * v, c.z + X[2] * u + Y[2] * v]; };
+  /** The current: it leaves `to` along every string at once, and everything it passes changes hands. */
+  async function current(to, runs, flips, side) {
+    const cols = side ? [[2.6, 1.8, 0.9], [2.6, 2.3, 1.7]] : [[2.7, 0.6, 1.9], [1.3, 0.8, 2.8]], left = new Set(flips), long = Math.max(...runs.map((r) => r.length)), each = Math.max(0.055, Math.min(0.12, 1.5 / long)); snd.fx('zap'); flash(cells[to].x, 0.8, cells[to].z, FLASH[side], 1.6);
+    await Promise.all(runs.map(async (r) => { const P = [to, ...r].map((i) => [cells[i].x, 0.10, cells[i].z]), last = r.findLastIndex((i) => flips.includes(i)); if (last < 0) return; const n = last + 1, spot = (u) => { const k = Math.min(P.length - 1.001, Math.max(0, u)), i = Math.floor(k); return P[i].map((v, q) => lerp(v, P[i + 1][q], k - i)); }; let hit = 0;
+      await run(n * each, (u) => { const hd = u * n, S_ = []; for (let q = 0; q <= 12; q++) { const p = spot(hd - (q / 12) * 2.6); S_.push([p[0] + rand(-0.03, 0.03), p[1] + rand(0, 0.06), p[2] + rand(-0.03, 0.03)]); } path(S_, 0.10, cols[0], 1.5); path(S_, 0.035, [2.6, 2.6, 2.6], 1.3); const h = spot(hd); glow(...h, ...h, 0.55, cols[1], 1.1, 0.6); if (r.length === long) chase = [h[0], h[2]];
+        for (let k = 0; k < 2; k++) spark(h[0], h[1], h[2], rand(-1.6, 1.6), rand(0.4, 2.6), rand(-1.6, 1.6), pick(cols), 0.5, 0.026); lights.push({ x: h[0], z: h[2], r: 1.7, col: FLASH[side], k: 0.13, life: 0.35, t: 0 });
+        while (hit < n && hd >= hit + 0.85) { const i = r[hit++]; if (left.delete(i)) { snd.fx('ring', hit); turn(i, side, long > 5 ? 'wire' : 'burst'); shake(0.05); } else if (pieces[i]) { pieces[i].glow = 1.4; jiggle(pieces[i], 0, 0, 3); } } }); }));
+    for (const i of left) turn(i, side, 'soft'); chase = null;
+  }
+  Object.assign(TAKEOVERS, {
+    async mistletoe(src, list, side) { // a sprig comes down on a thread, and nobody can resist
+      snd.fx('shine'); await Promise.all(list.map(async (i, k) => { await wait(k * 0.10); const c = cells[i], G = [0.25, 2.1, 0.55], leaf = (at, a, l) => { const P = []; for (let j = 0; j <= 8; j++) { const t = (j / 8) * TAU, e = l * 0.5 * (1 + Math.cos(t)), o = Math.sin(t) * l * 0.17; P.push(at(Math.cos(a) * e - Math.sin(a) * o, Math.sin(a) * e + Math.cos(a) * o)); } path(P, 0.036, G, 1); };
+        run(1.25, (u) => { const y = c.y + 1.18 + 3.4 * (1 - back(u * 2.6)) + 4 * smooth((u - 0.72) / 0.28), m = 1 - smooth((u - 0.8) / 0.2), sw = Math.sin(now * 5 + k) * 0.10, at = flat3({ x: c.x + sw, z: c.z }, y); if (m < 0.02) return; path([at(0, 3), at(0, 0.05)], 0.018, [1.4, 1.3, 1.1], 0.5 * m); for (const [a, l] of [[-0.35, 0.42], [3.5, 0.42], [-1.05, 0.40], [4.2, 0.40]]) leaf(at, a + sw, l); for (const [a, b] of [[0.06, -0.06], [-0.07, -0.05], [0, -0.15]]) { const p = at(a, b); glow(...p, ...p, 0.10, [2.2, 2.1, 1.9], 1.1, 1.4); } });
+        await wait(0.46); snd.fx('ring', 2 + k); run(0.85, (u) => { for (let q = 0; q < 3; q++) { const at = flat3({ x: c.x + (q - 1) * 0.22, z: c.z }, c.y + 0.7 + u * (0.7 + q * 0.25)), s = 0.10 * back(u * 4) * (1 + q * 0.2), P = []; for (let j = 0; j <= 12; j++) { const t = (j / 12) * TAU; P.push(at(s * Math.sin(t) ** 3, s * (0.81 * Math.cos(t) - 0.31 * Math.cos(2 * t) - 0.13 * Math.cos(3 * t)))); } path(P, 0.03, [2.7, 0.35, 0.9], (1 - u) * 1.4); } }); turn(i, side); shake(0.05); })); await wait(0.35); },
+    async ribbons(src, list, side) { // a curtain of ribbons blows in, winds itself round them and pulls tight
+      snd.fx('spin'); await Promise.all(list.map(async (i, k) => { await wait(k * 0.07); const c = cells[i]; run(1.0, (u) => { const grip = smooth((u - 0.30) / 0.28), m = Math.min(1, u * 6) * (1 - smooth((u - 0.68) / 0.32)); for (let b = 0; b < 7; b++) { const P = [], r = lerp(0.62, 0.16, grip) + 0.6 * smooth((u - 0.62) / 0.3), a0 = (b / 7) * TAU + u * 7; for (let q = 0; q <= 9; q++) { const v = q / 9, a = a0 + v * (0.5 + 2.6 * grip) + 0.2 * Math.sin(v * 7 + now * 6 + b); P.push([c.x + Math.cos(a) * r, c.y + 0.05 + v * 1.25, c.z + Math.sin(a) * r]); } for (let q = 1; q < P.length; q++) glow(...P[q - 1], ...P[q], 0.055, hue(b / 7 + q * 0.05 - now * 0.5), 1.1 * m, 1.1); } });
+        await wait(0.56); snd.fx('pop'); burst(c.x, c.y + 0.5, c.z, [0, 1, 2, 3, 4].map((q) => hue(q / 5)), 26, 2.8); turn(i, side); shake(0.07); })); },
+    async spiral(src, list, side) { // neon unwinds across the grass
+      const s = cells[src], spin = 7.5; snd.fx('whoosh', 2); run(1.35, (u) => { const m = 1 - smooth((u - 0.6) / 0.4), R_ = 2.7 * smooth(u * 1.5); for (let arm = 0; arm < 3; arm++) { const P = []; for (let q = 0; q <= 26; q++) { const v = q / 26, r = v * R_, a = v * 6.5 - now * spin + arm * 2.094; P.push([s.x + Math.cos(a) * r, 0.10 + 0.25 * Math.sin(v * Math.PI) * m, s.z + Math.sin(a) * r]); } for (let q = 1; q < P.length; q++) glow(...P[q - 1], ...P[q], 0.075, side ? SPARK[1][arm] : GEMS[(arm * 2) % 5].map((v) => v * 2.3), 1.15 * m, 1.2); } });
+      await wait(0.42); for (const i of list) { snd.fx('ring', 1); turn(i, side); shake(0.05); await wait(0.07); } },
+    async sign(src, list, side) { // a neon sign buzzes, stutters, catches
+      await Promise.all(list.map(async (i, k) => { await wait(k * 0.09); const c = cells[i], col = side ? [2.6, 1.7, 0.6] : pick(GEMS).map((v) => v * 2.4), n = 5; let on = 0; snd.fx('zap'); await run(0.52, (u) => { on = Math.random() < 0.18 + u * u * 1.1 ? 1 : 0.07; const at = flat3(c, c.y + 0.52), P = [], Q = []; for (let q = 0; q <= n * 2; q++) { const a = (q / (n * 2)) * TAU + Math.PI / 2, r = q % 2 ? 0.27 : 0.62; P.push(at(Math.cos(a) * r, Math.sin(a) * r)); Q.push(at(Math.cos(a) * r * 1.22, Math.sin(a) * r * 1.22)); } path(P, 0.05, col, 1.5 * on); path(Q, 0.035, hue(k * 0.2 + 0.55), 1.1 * on); });
+        run(0.42, (u) => { const at = flat3(c, c.y + 0.52), P = [], g = 1 + u * 0.9; for (let q = 0; q <= n * 2; q++) { const a = (q / (n * 2)) * TAU + Math.PI / 2, r = (q % 2 ? 0.27 : 0.62) * g; P.push(at(Math.cos(a) * r, Math.sin(a) * r)); } path(P, 0.06, col, (1 - u) * 2.4); }); snd.fx('shine'); turn(i, side); shake(0.08); })); },
+    async blackout(src, list, side) { // every light in the wood goes out. Then, one by one…
+      snd.fx('suck'); litTo = 0; const was = dimTo; dimTo = 0.16; for (let k = 0; k < 9; k++) { const a = rand(0, TAU); spark(cells[src].x, 0.5, cells[src].z, Math.cos(a) * 2, rand(1, 3), Math.sin(a) * 2, [2.4, 2, 1.4], 0.7, 0.03); } await wait(0.62);
+      for (const [k, i] of list.entries()) { const c = cells[i]; snd.fx('ring', k); lights.push({ x: c.x, z: c.z, r: 2.6, col: TINT[side], k: 3, life: 0.7, t: 0 }); glow(c.x, 0.5, c.z, c.x, 0.5, c.z, 1.2, FLASH[side], 1.5, 0.4); turn(i, side); await wait(0.14); } await wait(0.12); litTo = 1; dimTo = was; S.lit = 0.6; S.dim = Math.max(S.dim, 0.8); snd.fx('boom'); wet(cells[src].x, cells[src].z, 2); quake(src, 1.6); shake(0.15); },
+    async baubles(src, list, side) { // glass baubles, tossed; they don't bounce for long
+      const s = cells[src]; await Promise.all(list.map(async (i, k) => { await wait(k * 0.08); const c = cells[i], g = side ? pick([[1, 0.62, 0.16], [1, 0.12, 0.10], [0.95, 0.85, 0.7]]) : pick(GEMS), mx = lerp(s.x, c.x, 0.55), mz = lerp(s.z, c.z, 0.55), r = 0.17, ball = (x, y, z) => { frameDrops.push([x, y + r, z, r, ...g]); frameDrops.push([x, y + r * 2.05, z, 0.045, 0.9, 0.7, 0.3]); }; snd.fx('whoosh', k); await run(0.30, (u) => ball(lerp(s.x, mx, u), 0.5 * (1 - u) + 4 * u * (1 - u) * 1.0, lerp(s.z, mz, u))); snd.fx('ring', 3); burst(mx, 0.08, mz, [g.map((v) => v * 2)], 5, 1); await run(0.24, (u) => ball(lerp(mx, c.x, u), 0.35 * u + 4 * u * (1 - u) * 0.5, lerp(mz, c.z, u)));
+        snd.fx('smash'); shatter(c.x, c.y + 0.4, c.z, 12, 2.6, [g, g.map((v) => v * 0.6), [0.9, 0.9, 1]]); turn(i, side); shake(0.1); })); },
+    async stampede(src, list, side) { // the rest of the herd comes through
+      const s = cells[src], mx = list.reduce((t, i) => t + cells[i].x, 0) / list.length - s.x, mz = list.reduce((t, i) => t + cells[i].z, 0) / list.length - s.z, a = Math.hypot(mx, mz) > 0.2 ? Math.atan2(mz, mx) : cam.yaw * -1, dx = Math.cos(a), dz = Math.sin(a), herd = Array.from({ length: 9 }, (_, k) => ({ d: -k * 0.42 - rand(0, 0.3), o: ((k * 5) % 9 - 4) * 0.36, s: rand(0.8, 1.1), ph: rand(0, 6), sd: rand(0, 1) })), D = 1.45, far = 9.5; snd.fx('rumble'); let front = -9; const due = new Set(list), along = (i) => (cells[i].x - s.x) * dx + (cells[i].z - s.z) * dz;
+      await run(D, (u) => { front = -4.2 + u * far; shake(0.012); for (const h of herd) { const t = front + h.d * 1.0 + 0.4, x = s.x + dx * t - dz * h.o, z = s.z + dz * t + dx * h.o, k = clamp((t + 4.4) * 1.2) * clamp((4.9 - t) * 1.2), hop = Math.abs(Math.sin(now * 8 + h.ph)); if (k < 0.02) continue; ghosts.push({ x, y: 0.05 + hop * 0.22, z, scale: h.s * 1.06, yaw: a, seed: h.sd, ph: now * 16 + h.ph, gait: 0.95, pitch: Math.cos(now * 8 + h.ph) * 0.10, fade: 0.75 * k }); if (Math.random() < 0.5) spark(x, 0.1, z, -dx + rand(-0.6, 0.6), rand(0.3, 1.4), -dz + rand(-0.6, 0.6), pick(SPARK[1]), 0.55, 0.024); }
+        for (const i of due) if (front > along(i)) { due.delete(i); snd.fx('ring', list.length - due.size); turn(i, side); cells[i].v -= 1.5; } }); },
+    async flake(src, list, side) { // a great snowflake of light, turning as it comes down
+      snd.fx('freeze'); await Promise.all(list.map(async (i, k) => { await wait(k * 0.10); const c = cells[i], W_ = [1.9, 2.1, 2.6], draw_ = (y, r, a0, m) => { for (let q = 0; q < 6; q++) { const a = a0 + (q / 6) * TAU, at = (u, o) => [c.x + (Math.cos(a) * u - Math.sin(a) * o) * r, y, c.z + (Math.sin(a) * u + Math.cos(a) * o) * r]; glow(...at(0, 0), ...at(1, 0), 0.05, W_, m, 1.3); for (const o of [1, -1]) { glow(...at(0.5, 0), ...at(0.74, 0.24 * o), 0.042, W_, m, 1.2); glow(...at(0.74, 0), ...at(0.92, 0.18 * o), 0.036, W_, m, 1.2); } } };
+        await run(0.46, (u) => { draw_(c.y + 0.12 + 3 * (1 - u * u), 0.72, u * 5, 0.3 + u); if (Math.random() < 0.6) spark(c.x + rand(-0.6, 0.6), c.y + 3 * (1 - u * u), c.z + rand(-0.6, 0.6), 0, 0.2, 0, W_, 0.6, 0.02, { g: 0.6, tw: 1 }); }); snd.fx('smash'); run(0.7, (u) => draw_(c.y + 0.10, 0.72 * (1 + u * 0.35), 5 + u * 0.5, (1 - u) * 1.8)); burst(c.x, c.y + 0.2, c.z, [W_], 18, 2.6); quake(i, 0.7); shake(0.12); turn(i, side); })); },
+    async lasso(src, list, side) { // a string of fairy lights is thrown, loops over, and is pulled in
+      await Promise.all(list.map(async (i, k) => { await wait(k * 0.08); const s = cells[src], c = cells[i], C = [[2.6, 1.7, 0.8], [2.6, 0.5, 0.4], [0.7, 2.2, 0.8], [0.6, 1.1, 2.7]]; snd.fx('whoosh', k); run(1.0, (u) => { const reach = smooth(u * 3.4), grip = smooth((u - 0.32) / 0.25), m = 1 - smooth((u - 0.7) / 0.3), r = lerp(0.62, 0.20, grip), pt = (v) => { if (v < 0.35) { const w = v / 0.35; return [lerp(s.x, c.x, w * reach), 0.75 + Math.sin(w * Math.PI) * 0.55 * (1 - grip * 0.8), lerp(s.z, c.z, w * reach)]; } const w = (v - 0.35) / 0.65, a = w * TAU * 3 + now * 7; return [c.x + Math.cos(a) * r * reach, c.y + lerp(1.0, 0.12, w), c.z + Math.sin(a) * r * reach]; }; let o = null; for (let q = 0; q < 34; q++) { const p = pt(q / 33); if (o) glow(...o, ...p, 0.016, [1, 0.8, 0.5], 0.5 * m, 1); if (q % 1 === 0) glow(...p, ...p, 0.075, C[q % 4], (0.7 + 0.5 * Math.sin(now * 14 + q)) * m, 1.5); o = p; } }); await wait(0.55); turn(i, side); snd.fx('ring', k + 1); shake(0.06); })); },
+  });
+  const LAMPLIT = { [SHARD]: ['mistletoe', 'ribbons', 'spiral', 'sign', 'mistletoe', 'ribbons', 'blackout', 'baubles', 'rockets', 'comet', 'prism', 'bolt'], [BLOB]: ['stampede', 'flake', 'lasso', 'stampede', 'flake', 'lasso', 'blackout', 'baubles', 'sign', 'rockets', 'comet', 'spiral'] };
   const DECK = { [SHARD]: ['bolt', 'wave', 'meteor', 'prism', 'spikes', 'freeze', 'resonate', 'plunge', 'vortex', 'comet', 'geyser', 'rockets', 'crush'], [BLOB]: ['bolt', 'wave', 'meteor', 'tendril', 'rain', 'bubble', 'plunge', 'vortex', 'comet', 'geyser', 'rockets', 'crush'] };
   const COSMIC = { [SHARD]: ['loop', 'nova', 'warp', 'loop', 'nova'], [BLOB]: ['siphon', 'warp', 'siphon'] }; // only out here
   const SEASONS = { [SHARD]: ['petals', 'butterflies', 'vines', 'thaw', 'rainbow', 'petals', 'butterflies', 'vines', 'wave', 'prism', 'comet', 'rockets', 'geyser'], [BLOB]: ['blizzard', 'snowball', 'icicles', 'aurora', 'frostbite', 'blizzard', 'snowball', 'icicles', 'wave', 'comet', 'crush', 'plunge'] };
-  const deck = (side) => wild() ? SEASONS[side] : R.theme.rings ? [...DECK[side].filter((n) => n !== 'geyser' && n !== 'spikes'), ...COSMIC[side]] : DECK[side];
+  const deck = (side) => glim() ? LAMPLIT[side] : wild() ? SEASONS[side] : R.theme.rings ? [...DECK[side].filter((n) => n !== 'geyser' && n !== 'spikes'), ...COSMIC[side]] : DECK[side];
   const hand = { [SHARD]: [], [BLOB]: [] };
   const draw = (side) => { // shuffled like a deck, so you see them all before any repeats
     if (!hand[side].length) hand[side] = [...deck(side)].map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map((v) => v[1]); return hand[side].pop(); };
@@ -372,7 +448,9 @@ export function createStage(R, { calm = false } = {}) {
     }
     if (shot.name === 'title' && R.theme.rings) { const w = R.aspect < 0.8; return { yaw: 0.40 + now * 0.035, el: 0.235 + Math.sin(now * 0.09) * 0.035, d: w ? 15.5 : 10.6, x: 0, y: w ? -1.2 : -0.35, z: 0, fov: w ? 0.88 : 0.72, blur: 0.35, reach: 4.6 }; }
     if (shot.name === 'hole') { const t = now - shot.t, w = R.aspect < 0.8; return { yaw: shot.yaw + t * 0.16, el: 0.36 + 0.05 * t, d: w ? 13 : 8.8, x: 0, y: 0.15, z: 0, fov: w ? 0.80 : 0.66, blur: 0.5, reach: 4.2 }; }
+    if (shot.name === 'title' && glim()) { const w = R.aspect < 0.8; return { yaw: 0.10 + Math.sin(now * 0.05) * 0.30, el: 0.17 + Math.sin(now * 0.07) * 0.03, d: w ? 15.5 : 12.5, x: 0, y: w ? 1.2 : 1.5, z: 0, fov: w ? 0.95 : 0.78, blur: 0.25 }; }
     if (shot.name === 'title') { const w = R.aspect < 0.8; return { yaw: 0.40 + Math.sin(now * 0.05) * 0.32, el: 0.115 + Math.sin(now * 0.07) * 0.03, d: w ? 15 : 11.5, x: 0, y: 0.1, z: 0, fov: w ? 0.92 : 0.70, blur: R.theme.id === 'synthwave' ? 0.3 : 0.9 }; }
+    if (shot.name === 'chase') { const t = now - shot.t, [x, z] = chase ? (shot.last = chase) : shot.last || [shot.x, shot.z]; return { yaw: shot.yaw + t * 0.16, el: 0.60, d: R.aspect < 0.8 ? 9.5 : 7.2, x, y: 0.3, z, fov: 0.62, blur: 1.2 }; } // (after the current as it runs)
     if (shot.name === 'close') { const t = now - shot.t; return { yaw: shot.yaw + t * 0.42, el: 0.56, d: R.aspect < 0.8 ? 7.4 : 5.4, x: shot.x, y: 0.35, z: shot.z, fov: 0.62, blur: 2.0 }; }
     const aside = (pad.side || 0) * Math.tan(f.fov / 2) * R.aspect; // (a panel on the right pushes the view left)
     if (shot.name === 'rest') { const t = now - shot.t, tall = R.aspect < 0.9, yaw = Math.sin(t * 0.12) * 0.3, d = f.d * (tall ? 1.1 : 1), o = aside * d; return { yaw, el: 0.34, d, x: Math.cos(yaw) * o, y: tall ? -d * 0.17 : 0.8, z: -Math.sin(yaw) * o, fov: f.fov, blur: 0.4 }; }
@@ -412,6 +490,18 @@ export function createStage(R, { calm = false } = {}) {
     if (p.shiver) { x += Math.sin(real * 47 + k) * 0.012 * p.shiver; z += Math.cos(real * 53 + k) * 0.012 * p.shiver; }
     return [x, h, z, a, tilt, spin, g ? g.y : 0];
   }
+  /** The wood's pieces, and the strings on the ground between them. */
+  function woodland(solo) {
+    const w = R.wood; let n = 0; const put = (p, side, x, y, z, fade) => { if (n >= w.PIECES) return; const g = p.grow, ln = side ? p.lean : p.wob, s0 = p.set?.[0], lifted = p.liftTo > 0 && !p.gait; w.put(n, 0, x, y, z, p.scale); w.put(n, 1, ln[0], ln[1], side ? p.sq : 1, p.glow); w.put(n, 2, hash(p.seed), side ? p.yaw : p.turn, p.sad, p.shiver); w.put(n, 3, g[0], g[1], g[2], g[3]); w.put(n, 4, g[4], g[5], lifted ? now * 9 : p.ph || 0, lifted ? 0.22 : p.gait || 0); w.put(n++, 5, s0?.c0 || 0, side ? KINDS : s0.kind, fade, p.pitch || 0); };
+    for (const side of [SHARD, BLOB]) { for (const p of [...pieces, ...loose]) if (p && p.side === side && p.scale > 0.01) { const y = height(p) + p.lift; put(p, side, p.x, y, p.z, 1); if (!solo) { const c = side ? JELLY : p.set[0].col, m = p.scale * clamp(p.grow[1]) * (1 - 0.9 * p.sad) * (1 + p.glow * 0.6); glow(p.x, y + 0.45, p.z, p.x, y + 0.45, p.z, 0.62, c, (side ? 0.045 : 0.09) * m, 0); } } if (side === SHARD) w.N.blooms = n; }
+    for (const q of ghosts) { if (n >= w.PIECES) break; w.put(n, 0, q.x, q.y, q.z, q.scale); w.put(n, 1, 0, 0, 1, 0.6); w.put(n, 2, q.seed, q.yaw, 0, 0); w.put(n, 3, 1, 1, 1, 1); w.put(n, 4, 1, 1, q.ph, q.gait); w.put(n++, 5, 0, KINDS, q.fade, q.pitch); } w.N.deer = n - w.N.blooms; ghosts.length = 0; if (solo) return;
+    let on = [0, 0]; for (const p of pieces) if (p) on[p.side] += 1; S.share += ((shareTo >= 0 ? shareTo : on[0] + on[1] ? on[0] / (on[0] + on[1]) : 0.5) - S.share) * 0.03;
+  }
+  /** Strings of lights: a stretch is alive when there's a piece at both ends of it. */
+  function cables() {
+    strings.list.forEach((s, k) => { for (let j = 1; j < s.length; j++) { const a = cells[s[j - 1]], b = cells[s[j]], p = pieces[a.i], q = pieces[b.i], live = p && q && p.sad < 0.5 && q.sad < 0.5, hot = strings.hot.get(Math.min(a.i, b.i) * 64 + Math.max(a.i, b.i)) || 0, col = !live ? [0.72, 0.86, 1.25] : p.side === q.side ? (p.side ? [1.5, 0.95, 0.38] : [1.5, 0.28, 1.05]) : [1.15, 1.05, 0.95], nx = -(b.z - a.z), nz = b.x - a.x, N_ = 6;
+      let o = null; for (let i = 0; i <= N_; i++) { const u = i / N_, wv = Math.sin(u * TAU) * 0.055 * (j % 2 ? 1 : -1), x = lerp(a.x, b.x, u) + nx * wv, z = lerp(a.z, b.z, u) + nz * wv, y = Math.max(-0.4, lerp(a.y, b.y, u)) + 0.045, f = (j + u) * 1.0, run_ = live ? 0.55 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(f * 2.2 - now * 4 + k), 3) : 0.62; if (o) glow(...o, x, y, z, 0.034, col, live ? 0.60 : 0.30, 1); o = [x, y, z]; if (i === N_ && j < s.length - 1) continue; const h = hot ? hot * (0.9 + 0.9 * Math.pow(0.5 + 0.5 * Math.sin(f * 3 - now * 11), 2)) : 0; glow(x, y + 0.012, z, x, y + 0.012, z, 0.092 + h * 0.04, h ? [2.2, 2.0, 1.5] : col, (hot ? h : run_) * S.dim, 1.3); } } });
+  }
   /** Everwild's own lists: every cell and piece in sight, however many copies of it that is. */
   function wildlife(solo) {
     const w = R.world, k = S.bend, rr = 1 / k, [mx, mz] = S.mid, [ex, ey, ez] = S.eye, F = norm([S.look[0] - ex, S.look[1] - ey, S.look[2] - ez]), wide = Math.atan(Math.tan(S.fov / 2) * Math.hypot(1, R.aspect)) + 0.10, cosw = Math.cos(Math.min(1.5, wide)), shifts = S.lone ? LATTICE.slice(0, 1) : LATTICE;
@@ -430,12 +520,13 @@ export function createStage(R, { calm = false } = {}) {
     glowN = 0; let nc = 0, nj = 0, nd = 0, ns = 0; const C = L.crystals.data, J = L.jelly.data, D = L.drops.data, Z = L.splats.data, B = R.blobs;
     const splat = (x, z, r, st, cr, cg, cb, sh, dir, kind) => { if (ns >= L.splats.capacity) return; Z.set([x, z, r, st, cr, cg, cb, sh, dir ? SUN_XZ[0] : 1, dir ? SUN_XZ[1] : 0, kind, 0], ns++ * 12); };
     const gem = (x, y, z, r, q, col, gl, h, seed, clear, gy) => { if (nc >= L.crystals.capacity || r < 0.004) return; const i = nc++ * 16; C[i] = x; C[i + 1] = y; C[i + 2] = z; C[i + 3] = r; C[i + 4] = q[0]; C[i + 5] = q[1]; C[i + 6] = q[2]; C[i + 7] = q[3]; C[i + 8] = col[0]; C[i + 9] = col[1]; C[i + 10] = col[2]; C[i + 11] = gl; C[i + 12] = h; C[i + 13] = seed; C[i + 14] = clear; C[i + 15] = gy; };
-    if (wild()) wildlife(solo); else for (const c of cells) {
+    if (glim()) woodland(solo); if (!solo && strings.list.length) cables(); if (wild()) wildlife(solo); else for (const c of cells) {
       const p = pieces[c.i], want = p ? 1 : 0, t = p ? TINT[p.side] : c.tint; for (let k = 0; k < 3; k++) c.tint[k] += (t[k] - c.tint[k]) * 0.2; c.amt += (want * c.wash - c.amt) * 0.14; c.mark += (c.markTo - c.mark) * 0.25; c.hot += (c.hotTo - c.hot) * 0.3;
       if (R.theme.rings) { c.doom += (c.doomTo - c.doom) * 0.05; c.urge += (c.urgeTo - c.urge) * 0.06; const gone = !c.on && c.fall === 0; L.board.data.set([c.ang, c.spin, c.y, RINGOF[c.i][0] + Math.min(0.999, c.fall), ...c.tint, gone ? -1 : Math.max(0, c.amt), c.kind + clamp(c.mark) * 0.985, c.hot, c.urge * c.spin, c.rnd * 0.9 + Math.floor(clamp(c.doom) * 8)], c.i * 12); continue; }
       L.board.data.set([c.x, c.z, c.y, 1, ...c.tint, c.on ? Math.max(0, c.amt) : -1, c.kind + clamp(c.mark) * 0.985, c.hot, c.dot, c.rnd], c.i * 12);
     }
     if (wild()) for (const p of [...pieces, ...loose]) { if (!p) continue; const [ax, , az] = S.sky.sun, l = Math.hypot(ax, az), m = p.scale * clamp(p.grow[0]), hi = m / (1 + (p.y + p.lift) * 1.6), q = p.side ? 0.45 : 1, o = 0.16 + (p.y + p.lift) * 0.5; if (ns < L.splats.capacity) Z.set([p.x - (ax / l) * o * 1.2, p.z - (az / l) * o * 1.2, p.side ? 0.42 : 0.60, 1.25, 0, 0, 0, 1.05 * q * hi, -ax / l, -az / l, 0, 0], ns++ * 12); if (p.glow > 0.05) splat(p.x, p.z, 1.2, 1, ...TINT[p.side].map((v) => v * 0.35 * p.glow * m), 0, false, 0); }
+    else if (glim()) for (const p of [...pieces, ...loose]) { if (!p) continue; const c = p.side ? TINT[1] : p.set[0].col, m = p.scale * clamp(p.grow[1]) * (1 - 0.92 * p.sad) * (1 + p.glow * 0.5) / (1 + (p.y + p.lift) * 0.9); splat(p.x, p.z, 1.35, 1, c[0] * 0.30 * m, c[1] * 0.30 * m, c[2] * 0.30 * m, 0, false, 0); splat(p.x, p.z, 0.62, 1, c[0] * 0.30 * m, c[1] * 0.30 * m, c[2] * 0.30 * m, 0, false, 1); }
     else for (const p of [...pieces, ...loose]) {
       if (!p) continue; const y = height(p), glowUp = 1 + p.glow * 0.5, live = 1 - 0.85 * p.sad;
       if (p.side === SHARD) {
@@ -465,6 +556,7 @@ export function createStage(R, { calm = false } = {}) {
     // dust in the light, and the light itself
     if (wild()) { // weather: petals while spring's ahead, snow while winter is
       const [mx, mz] = S.mid; if (!solo) motes.forEach((m, i) => { const snow = m.s > 0.5 + S.season * 0.75, sp = snow ? 0.42 + 0.3 * m.s : 0.22 + 0.2 * m.s, x = mx + ((((m.x + now * (0.35 + 0.3 * m.s) + Math.sin(now * 0.8 + i) * 0.25 - mx) % 14) + 21) % 14) - 7, z = mz + ((((m.z + now * 0.14 + Math.cos(now * 0.6 + i) * 0.25 - mz) % 14) + 21) % 14) - 7, y = 3.6 - ((now * sp + m.y) % 3.6); ball(x, y, z, (snow ? 0.022 + 0.02 * ((i * 7) % 5) / 5 : 0.034) * smooth(y * 3) * smooth((3.6 - y) * 2), ...(snow ? [0.95, 1.02, 1.15] : GEMS[i % 5]), (snow ? 5 : 1) + ((i * 0.37) % 0.9) + 0.02); });
+    } else if (glim()) { if (!solo) for (const m of motes) { const y = 6 - ((now * (0.22 + 0.2 * m.s) + m.y) % 6), x = m.x + Math.sin(now * 0.35 + m.s * 40) * 0.6, z = m.z + Math.cos(now * 0.3 + m.s * 70) * 0.6; glow(x, y, z, x, y, z, 0.020 + 0.016 * m.s, MOTE, 0.55 * Math.sin((y / 6) * Math.PI) * S.dim, 0.7); } // (a little snow)
     } else { for (const m of motes) { const x = m.x + Math.sin(now * 0.11 + m.s * 40) * 0.8, y = (m.y + now * 0.06 * (0.4 + m.s)) % 6, z = m.z + Math.cos(now * 0.09 + m.s * 70) * 0.8; glow(x, y, z, x, y, z, 0.014 + 0.014 * m.s, MOTE, 0.5 * Math.sin((y / 6) * Math.PI) * (0.5 + 0.5 * Math.sin(now * (0.5 + m.s) + m.s * 90)) * S.dim, 1); }
     for (let k = 0; k < 5; k++) { const x = -2.4 + k * 1.35, z = -1.2 + Math.sin(k * 2.1) * 1.4, w = 0.75 + 0.35 * hash(k); glow(x - 3.4, 6.6, z - 4.0, x + 0.4, -0.5, z + 0.5, w, SHAFT, (0.040 + 0.018 * Math.sin(now * 0.31 + k * 1.7)) * S.dim * shaftK, 0, 2); } }
     N.crystals = nc; N.jelly = nj; N.drops = nd; N.splats = ns; N.glows = glowN; frameDrops.length = 0; frameChips.length = 0;
@@ -481,7 +573,7 @@ export function createStage(R, { calm = false } = {}) {
     // effects draw their glows straight into the list; keep them behind the frame's own
     const steps = Math.max(1, Math.ceil(dt / 0.0085)); if (dt > 0) for (let i = 0; i < steps; i++) { stepColumns(dt / steps); stepPieces(dt / steps); } stepParticles(dt);
     for (let i = lights.length - 1; i >= 0; i--) { lights[i].t += dt; if (lights[i].t > lights[i].life) lights.splice(i, 1); }
-    stepCamera(d); S.dim += (dimTo - S.dim) * Math.min(1, d * 1.6); S.fade += (fadeTo - S.fade) * Math.min(1, d * 2.6); S.night += (nightTo - S.night) * Math.min(1, d * 1.7); S.sat += (satTo - S.sat) * Math.min(1, d * 1.5);
+    stepCamera(d); S.dim += (dimTo - S.dim) * Math.min(1, d * 1.6); S.fade += (fadeTo - S.fade) * Math.min(1, d * 2.6); S.lit += (litTo - S.lit) * Math.min(1, d * (litTo < S.lit ? 7 : 4)); S.night += (nightTo - S.night) * Math.min(1, d * 1.7); S.sat += (satTo - S.sat) * Math.min(1, d * 1.5);
     S.hole += (holeTo - S.hole) * Math.min(1, dt * 2.4); S.inner += (innerTo - S.inner) * Math.min(1, dt * 2.4); S.feed += (S.feedTo - S.feed) * Math.min(1, dt * (S.feedTo > S.feed ? 5 : 1.1));
     const g0 = L.glows.data; glowN = 0; for (let i = fx.length - 1; i >= 0; i--) if (!fx[i](dt)) fx.splice(i, 1); const kept = glowN; const save = g0.slice(0, kept * 12);
     build(); if (kept && glowN + kept <= L.glows.capacity) { g0.set(save, glowN * 12); N.glows = glowN += kept; }
@@ -519,6 +611,8 @@ export function createStage(R, { calm = false } = {}) {
     roll(dx, dz, dt) { if (!round()) return; const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), x = dx * c + dz * s, z = -dx * s + dz * c; S.mid[0] += x; S.mid[1] += z; midV = [midV[0] * 0.6 + (x / dt) * 0.4, midV[1] * 0.6 + (z / dt) * 0.4]; const l = Math.hypot(...midV); if (l > 16) midV = midV.map((v) => (v * 16) / l); }, stopRoll() { midV = [0, 0]; }, get scale() { return 2 * Math.tan(cam.fov / 2) * cam.d; },
     /** Bring a cell round to where it can be seen well. */
     show(i, k = 2.3) { if (!round()) return; const [x, z] = nearest(CELLS[i], S.mid), d = Math.hypot(x - S.mid[0], z - S.mid[1]); if (d > k) midTo = [lerp(x, S.mid[0], (k - 0.5) / d), lerp(z, S.mid[1], (k - 0.5) / d)]; },
+    /** The strings of lights on this board, and which of their stretches to light up (as the current would run). */
+    set strings(v) { strings.list = v || []; strings.hot.clear(); }, foresee(to, runs) { strings.hot.clear(); for (const r of runs || []) { let a = to; for (const b of r) { strings.hot.set(Math.min(a, b) * 64 + Math.max(a, b), 1); a = b; } } },
     set radius(v) { radius = v; }, set pad(v) { pad = v; }, set focusOn(i) { focus = i == null ? null : pos(i); },
     view: go,
     /** The rings turn (`spin`, by ring), after losing one (`gone`) to the hole. */
@@ -535,7 +629,7 @@ export function createStage(R, { calm = false } = {}) {
     glint(i, k = 1) { const p = pieces[i], c = cells[i]; if (!p || p.fly) return; p.glow = Math.max(p.glow, 0.75 * k); if (p.side === BLOB) p.sqv += 1.6 * k; lights.push({ x: c.x, z: c.z, r: 1.3, col: TINT[p.side], k: 0.9 * k, life: 0.4, t: 0 }); },
     /** Change worlds: the board and everything on it stay put. */
     theme(id) { R.setTheme(id); dress(); S.anchor = round() ? [...S.mid] : [0, 0]; if (!round()) S.mid = [0, 0]; S.vig = wild() ? 0.2 : 0.5; cells.forEach((c, i) => { lay(c); seat(i); }); mouth(true); hand[0] = []; hand[1] = []; for (const p of [...pieces, ...loose]) if (p?.set) p.set = crystalSet(p.seed); },
-    reset() { epoch++; queue.forEach((e) => { if (e.always) e.fn(); }); queue = []; fx.length = 0; rateTo = rate = 1; hold = 0; moving = 0; sweep = null; midTo = null; S.anchor = round() ? [...S.mid] : [0, 0]; if (!round()) S.mid = [0, 0]; dimTo = 1; satTo = 1.08; nightTo = 0; shaftK = 1; focus = null; onCine(false); for (const p of [...pieces, ...loose]) if (p) drop(p); pieces.fill(null); loose.clear(); for (const c of cells) { c.markTo = 0; c.hotTo = 0; c.wash = 1; c.off = c.fall = 0; c.urgeTo = c.doomTo = 0; lay(c); } S.feedTo = 0; },
+    reset() { epoch++; queue.forEach((e) => { if (e.always) e.fn(); }); queue = []; fx.length = 0; rateTo = rate = 1; hold = 0; moving = 0; sweep = null; midTo = null; S.anchor = round() ? [...S.mid] : [0, 0]; if (!round()) S.mid = [0, 0]; dimTo = 1; satTo = 1.08; nightTo = 0; shaftK = 1; litTo = 1; shareTo = -1; chase = null; ghosts.length = 0; strings.hot.clear(); focus = null; onCine(false); for (const p of [...pieces, ...loose]) if (p) drop(p); pieces.fill(null); loose.clear(); for (const c of cells) { c.markTo = 0; c.hotTo = 0; c.wash = 1; c.off = c.fall = 0; c.urgeTo = c.doomTo = 0; lay(c); } S.feedTo = 0; },
     /** Raise a board (`on`: which cells exist) and set its pieces out; `quick` skips the show. */
     setBoard(on, owner, quick = false) {
       api.reset(); let far = 0;
@@ -543,16 +637,16 @@ export function createStage(R, { calm = false } = {}) {
       radius = far + 0.55; mouth(quick); if (round() && !quick) rollTo(...nearest([0, 0], S.mid));
       for (const c of cells) { const s = owner(c.i); if (s < 0) continue; const e = epoch, d = quick ? 0 : 0.5 + out(c.x, c.z) * 0.06; at(d, () => { if (e === epoch) api.put(c.i, s, quick); }); }
     },
-    put(i, s, quick) { if (pieces[i]) drop(pieces[i]); if (s < 0) { pieces[i] = null; return; } const p = pieces[i] = piece(s, i, { scale: quick || s === SHARD ? 1 : 0.05 }); if (quick) return; if (s === SHARD || wild()) { p.scale = p.scaleTo; p.grow = p.grow.map(() => 0); run(0.7, (u) => { p.grow = p.grow.map((_, k) => back((u * 0.7 - k * 0.05) / 0.4)); }); } thump(i, 1); },
+    put(i, s, quick) { if (pieces[i]) drop(pieces[i]); if (s < 0) { pieces[i] = null; return; } const p = pieces[i] = piece(s, i, { scale: quick || s === SHARD ? 1 : 0.05 }); if (quick) return; if (s === SHARD || wild() || glim()) { p.scale = p.scaleTo; p.grow = p.grow.map(() => 0); run(0.7, (u) => { p.grow = p.grow.map((_, k) => back((u * 0.7 - k * 0.05) / 0.4)); }); } thump(i, 1); },
     owner: (i) => pieces[i]?.side ?? -1,
     /** Play a move and everything that follows from it. */
-    async move({ from, to, step: st, flips, side, effect, plain = false }) {
+    async move({ from, to, step: st, flips, runs, side, effect, plain = false }) {
       const e = epoch; for (const p of pieces) if (p) p.liftTo = 0; if (round()) { const [x, z] = nearest(CELLS[to], S.mid); anchor(x, z); api.show(to); moving++; } try { await travel(side, from, to, st); } finally { if (e === epoch) moving = 0; } if (e !== epoch) return; moving = 1;
       if (flips.length) {
-        const big = flips.length >= 4 && !plain, name = effect || draw(side); api.lastEffect = name; hold = calm ? 0 : Math.min(0.09, 0.03 + flips.length * 0.012);
-        if (big && !calm) { rateTo = 0.34; go('close', { x: cells[to].x, z: cells[to].z, yaw: cam.yaw + 0.35 }, 5); onCine(true, name, flips.length); await wait(0.14); }
+        const wired = runs ? flips.filter((i) => runs.some((r) => r.includes(i))) : [], near = wired.length ? flips.filter((i) => !wired.includes(i)) : flips, live = wired.length > near.length, big = flips.length >= 4 && !plain, name = effect || (live && wired.length > 1 ? 'current' : draw(side)); api.lastEffect = name; hold = calm ? 0 : Math.min(0.09, 0.03 + flips.length * 0.012);
+        if (big && !calm) { rateTo = live ? 0.62 : 0.34; go(live && wired.length > 3 ? 'chase' : 'close', { x: cells[to].x, z: cells[to].z, yaw: cam.yaw + (live ? 0.15 : 0.35) }, live ? 4 : 5); onCine(true, name, flips.length); await wait(0.14); }
         const order = [...flips].sort((a, b) => Math.atan2(cells[a].z - cells[to].z, cells[a].x - cells[to].x) - Math.atan2(cells[b].z - cells[to].z, cells[b].x - cells[to].x));
-        try { await TAKEOVERS[name](to, order, side); } catch (x) { if (e === epoch) console.error(name, x); } if (e !== epoch) return; // (a show cut short by a new game may trip over missing pieces)
+        try { const adj = order.filter((i) => near.includes(i)); await Promise.all([wired.length && current(to, runs, wired, side), adj.length && (async () => { if (wired.length) await wait(0.1); await TAKEOVERS[name === 'current' ? draw(side) : name](to, adj, side); })()]); } catch (x) { if (e === epoch) console.error(name, x); } if (e !== epoch) return; // (a show cut short by a new game may trip over missing pieces)
         for (const i of flips) if (pieces[i]?.side !== side) { turn(i, side, 'soft'); } // (whatever the show did, the rules have the last word)
         await wait(big ? 0.32 : 0.22); if (e !== epoch) return; for (const i of flips) { cells[i].base = 0; if (pieces[i]) pieces[i].glowTo = 0; }
         if (big && !calm) { rateTo = 1; go('play', {}, 3.2); onCine(false); }
@@ -566,7 +660,7 @@ export function createStage(R, { calm = false } = {}) {
     async fill(list, side) { const o = [...list].sort((a, b) => out(...pos(a)) - out(...pos(b))); for (const [k, i] of o.entries()) { api.put(i, side); snd.fill(k); await wait(Math.min(0.07, 1.2 / o.length)); } await wait(0.3); },
     /** Marks on the stone: kind 1 step, 2 leap, 3 chosen, 4 hint, 5 last move. */
     marks(map) { for (const c of cells) { const m = map.get(c.i); c.markTo = m ? m[1] ?? 1 : 0; if (m) c.kind = m[0]; c.hotTo = m?.[2] || 0; } },
-    choose(i) { for (const p of pieces) if (p) { const on = p === pieces[i]; p.liftTo = on && wild() ? 0.07 : on && p.side === SHARD ? 0.22 : on ? 0.05 : 0; p.glowTo = on ? 1.3 : 0; if (on) { p.turnV = 5; jiggle(p, 0, 0, 6); } } },
+    choose(i) { for (const p of pieces) if (p) { const on = p === pieces[i]; p.liftTo = on && glim() ? 0.06 : on && wild() ? 0.07 : on && p.side === SHARD ? 0.22 : on ? 0.05 : 0; p.glowTo = on ? 1.3 : 0; if (on) { p.turnV = 5; jiggle(p, 0, 0, 6); } } },
     fear(list) { const s = new Set(list); pieces.forEach((p, i) => { if (p) { p.shiver = s.has(i) ? 1 : 0; if (s.has(i)) p.glowTo = 0.5; else if (p.glowTo === 0.5) p.glowTo = 0; } }); },
     think(side) { pieces.forEach((p) => { if (p && p.side === side && Math.random() < 0.5) { if (p.side === SHARD) p.glow = Math.max(p.glow, 0.9); else jiggle(p, rand(-1.4, 1.4), rand(-1.4, 1.4), rand(-1, 1)); } }); },
     nudge(i) { const p = pieces[i]; if (p) { jiggle(p, rand(-5, 5), rand(-5, 5), 5); if (p.side === SHARD) p.turnV = 2; } },
@@ -575,6 +669,8 @@ export function createStage(R, { calm = false } = {}) {
       const e = epoch, mine = pieces.map((p, i) => (p ? i : -1)).filter((i) => i >= 0), won = mine.filter((i) => kind === 'draw' || pieces[i].side === side), lost = mine.filter((i) => !won.includes(i));
       const cx = (kind === 'lose' ? lost : won).reduce((s, i, _, a) => [s[0] + cells[i].x / a.length, s[1] + cells[i].z / a.length], [0, 0]);
       go(kind === 'lose' ? 'lose' : 'win', { x: cx[0] * 0.5, z: cx[1] * 0.5 }, 1.7); shaftK = 0.25; if (R.theme.rings && kind !== 'lose') { S.feedTo = 0.4; if (kind === 'win') { at(0.5, () => jets(1)); at(3.0, () => jets(1.1)); } } if (kind !== 'lose') nightTo = kind === 'win' ? 1 : 0.8; if (wild() && kind !== 'draw') { sweep = { side: kind === 'lose' ? 1 - (pieces[lost[0]]?.side ?? 1 - side) : side, r: 0 }; run(3.4, (u) => { if (sweep) sweep.r = 9 * u; }); }
+      if (glim()) { shareTo = kind === 'draw' ? 0.5 : side ? 0 : 1; if (kind === 'lose') at(0.8, () => { litTo = 0.16; }); else { for (let k = 0; k < 6; k++) at(0.5 + k * 0.85, () => wet(rand(-3, 3), rand(-3, 1), 1.5));
+        at(0.9, () => run(7.5, (u) => { for (let k = 0; k < 6; k++) { const t = u * 1.35 - k * 0.055 - 0.05; if (t < 0 || t > 1) continue; const a = lerp(-2.35, -0.75, t), r = 6.6, x = Math.cos(a) * r * 1.15, z = Math.sin(a) * r, y = 1.6 + 2.2 * Math.sin(t * Math.PI) + 0.12 * Math.sin(now * 5 + k), m = clamp(t * 8) * clamp((1 - t) * 8), up = 2.2 * Math.PI * Math.cos(t * Math.PI) / (1.6 * 7.1); ghosts.push({ x, y, z, scale: 1.35, yaw: a + Math.PI / 2, seed: k * 0.17, ph: now * 11 + k * 0.9, gait: 0.9, pitch: Math.atan(up), fade: m }); for (let q = 0; q < 2; q++) spark(x + rand(-0.4, 0.4), y + rand(0, 0.7), z, rand(-0.2, 0.2), rand(-0.5, 0), rand(-0.2, 0.2), pick(SPARK[1]), 1.3, 0.034, { g: 0.35, tw: 1, len: 0 }); } })); } } // (and over the trees they go)
       if (kind === 'lose') { dimTo = 0.5; satTo = 0.72; }
       // the losing side's lights go out and its columns settle; the winners' rise into a hill
       lost.sort(() => Math.random() - 0.5).forEach((i, k) => at(0.4 + k * Math.min(0.09, 1.5 / lost.length), () => { const p = pieces[i]; if (!p) return; p.sadTo = 1; cells[i].wash = 0.12; cells[i].base = kind === 'lose' ? -0.12 : -0.2; snd.fx('out', k); }));
@@ -597,18 +693,19 @@ export function createStage(R, { calm = false } = {}) {
         const held = pieces.find((p) => p && p.liftTo > 0); return b >= 0 && h >= 0 && h !== b && !pieces[h] && cells[h].markTo > 0 && (bk < bt * 1.03 || br > 0.2 || (held && pieces[b].side !== held.side)) ? h : b >= 0 ? b : h;
       }
       // pieces stand tall: try their bodies first, then the stone
-      let bd = 0.36, bt = 1e9; for (const c of cells) if (c.on && pieces[c.i]) { const o = [c.x - S.eye[0], c.y + 0.33 - S.eye[1], c.z - S.eye[2]], l2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2, k = (o[0] * d[0] + o[1] * d[1] + o[2] * d[2]) / l2, r = Math.hypot(o[0] - d[0] * k, o[1] - d[1] * k, o[2] - d[2] * k); if (r < bd && k < bt) { best = c.i; bt = k; } }
+      let bd = 0.36, bt = 1e9, br = 0; for (const c of cells) if (c.on && pieces[c.i]) { const o = [c.x - S.eye[0], c.y + 0.33 - S.eye[1], c.z - S.eye[2]], l2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2, k = (o[0] * d[0] + o[1] * d[1] + o[2] * d[2]) / l2, r = Math.hypot(o[0] - d[0] * k, o[1] - d[1] * k, o[2] - d[2] * k); if (r < bd && k < bt) { best = c.i; bt = k; br = r; } }
       const k = -S.eye[1] / d[1], gx = S.eye[0] + d[0] * k, gz = S.eye[2] + d[2] * k; let g = -1, gd = 0.56;
       if (R.theme.rings) { const rr = Math.hypot(gx, gz), r = Math.round(rr - GAP), n = 6 * r; if (d[1] < 0 && r >= 1 && r <= 4) { const i = LOOP[r][((Math.round((Math.atan2(gz, gx) / TAU) * n) % n) + n) % n]; if (cells[i].on) g = i; } else if (rr < 0.5 && cells[LOOP[0][0]].on) g = LOOP[0][0]; }
       else if (d[1] < 0) for (const c of cells) if (c.on) { const r = Math.hypot(c.x - gx, c.z - gz); if (r < gd) { gd = r; g = c.i; } }
-      if (best >= 0 && g >= 0 && g !== best && !pieces[g] && cells[g].markTo > 0 && k < bt * 1.02) return g; return best >= 0 ? best : g; },
+      // a place you can go beats a piece that happens to stand in front of it, unless you clearly mean the piece and it's yours
+      const held = pieces.find((p) => p && p.liftTo > 0); if (best >= 0 && g >= 0 && g !== best && !pieces[g] && cells[g].markTo > 0 && (k < bt * 1.02 || br > 0.2 || (held && pieces[best].side !== held.side))) return g; return best >= 0 ? best : g; },
     /** Where a cell is on screen (0..1 from the top left). */
     project(i, h = 0.2) { const m = mul(perspective(S.fov, R.aspect, 0.3, 90), lookAt(S.eye, S.look, 0)), [x, y, z] = wild() ? bendAt([...(S.lone ? pos(i) : nearest(CELLS[i], S.mid))].toSpliced(1, 0, cells[i].y + h), S.mid, S.bend) : [cells[i].x, cells[i].y + h, cells[i].z], w = m[3] * x + m[7] * y + m[11] * z + m[15]; return [((m[0] * x + m[4] * y + m[8] * z + m[12]) / w) * 0.5 + 0.5, 0.5 - ((m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * 0.5]; },
     /** The two pieces as pictures, for the scoreboard. */
     /** Pictures of the two pieces for the scoreboard. Borrows the stage for a moment and puts everything back. */
     portraits(size = 192) {
       const out = [], held = [...pieces], away = [...loose], bits_ = chips.splice(0), c = cells[30], at0 = [c.y, c.base, c.x, c.z]; pieces.fill(null); loose.clear(); c.y = c.base = c.x = c.z = 0; const put_ = [S.mid, S.bend, S.lone, S.sky]; if (wild()) { S.mid = [0, 0]; S.bend = 0.01; S.lone = true; S.sky = light(0.45, 0, 0); }
-      for (const s of [SHARD, BLOB]) { const p = pieces[30] = piece(s, 30); p.near = []; p.glow = 0.4; if (s === BLOB) p.nuc = [0.06, 0.12]; const bird = p.set?.[0].bird; if (bird) p.set[0].spin = -0.55; build(true); N.drops = N.glows = 0; out.push(R.portrait({ ...S, eye: bird ? [0.3, 1.9, 2.8] : [0.3, 1.35, 3.1], look: [0, wild() ? 0.47 : s ? 0.31 : 0.45, 0], fov: wild() ? (s ? 0.36 : 0.40) : s ? 0.34 : bird ? 0.38 : 0.40, dim: 1, time: 1, night: 0, hole: 0.0001, feed: 0, flash: [0, 0, 0] }, size)); drop(p); pieces[30] = null; }
+      for (const s of [SHARD, BLOB]) { const p = pieces[30] = piece(s, 30); p.near = []; p.glow = 0.4; if (s === BLOB) p.nuc = [0.06, 0.12]; const bird = p.set?.[0].bird; if (bird) p.set[0].spin = -0.55; if (glim()) { p.yaw = Math.PI + 0.5; p.glow = s ? 2.2 : 0.8; if (p.set) p.set.forEach((q) => { q.kind = 0; q.c0 = 0; }); } build(true); N.drops = N.glows = 0; out.push(R.portrait({ ...S, eye: bird ? [0.3, 1.9, 2.8] : [0.3, 1.35, 3.1], look: [glim() && s ? -0.18 : 0, glim() ? (s ? 0.84 : 0.44) : wild() ? 0.47 : s ? 0.31 : 0.45, 0], lit: 1, fov: glim() ? (s ? 0.285 : 0.34) : wild() ? (s ? 0.36 : 0.40) : s ? 0.34 : bird ? 0.38 : 0.40, dim: 1, time: 1, night: 0, hole: 0.0001, feed: 0, flash: [0, 0, 0] }, size)); drop(p); pieces[30] = null; }
       held.forEach((p, i) => { pieces[i] = p; }); away.forEach((p) => loose.add(p)); chips.push(...bits_); [c.y, c.base, c.x, c.z] = at0; [S.mid, S.bend, S.lone, S.sky] = put_; build(); return out; },
   };
   return api;

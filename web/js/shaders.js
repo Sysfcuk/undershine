@@ -1,5 +1,6 @@
 // The shaders. They draw the lake, unless NEON (synthwave), PAPER (inkfold), COSMOS (ringfall) or WILD
-// (everwild) is defined; ringfall.js and everwild.js replace some of them altogether.
+// (everwild) or GLIM (glimmerwood) is defined; ringfall.js, everwild.js and glimmer.js replace some of
+// them altogether.
 // Units: one board cell is 1 across; y = 0 is the top of the board.
 
 export const HEAD = `#version 300 es
@@ -29,6 +30,8 @@ const vec3 DAY = vec3(3.0, 1.55, 2.5);
 const vec3 DAY = vec3(1.12, 1.00, .82);
 #define SUNC (DAY * mix(vec3(1.), vec3(.17,.23,.46), uNight))
 #define AMB (vec3(.36,.41,.48) * mix(vec3(1.), vec3(.16,.21,.44), uNight))
+#elif defined(GLIM)
+#define SUNC vec3(.20,.25,.46)
 #elif defined(COSMOS)
 const vec3 DAY = vec3(1.25, 1.42, 1.85);
 #define SUNC (DAY * mix(1., .30, uNight))
@@ -70,6 +73,9 @@ vec2 wind(vec2 p){ float g = sin(dot(p, vec2(.62, .35)) - uTime * 1.25) + .6 * s
 vec3 air(vec3 c, vec3 p, vec2 pp){ vec3 G = normalize(p + vec3(0., 1. / uBend, 0.)), V = normalize(uCam - p); float rim = pow(1. - sat(dot(G, V)), 2.8), m = uLone > .5 ? 0. : smoothstep(.485, .60, away(pp)); c = mix(c, vec3(dot(c, vec3(.3,.59,.11))) * .5 + uHaze * .42, m * uMist); return mix(c, uHaze, sat(rim * .80)); }
 #endif
 vec3 sky(vec3 d){
+#ifdef GLIM
+  { float y = abs(d.y); vec3 g = mix(vec3(.024,.019,.062), vec3(.007,.010,.032), smoothstep(0., .22, y)); return mix(g, vec3(.002,.003,.012), smoothstep(.15, .75, y)); }
+#endif
 #ifdef WILD
   float sy = d.y; vec3 w = mix(uHor, uZen, sy > 0. ? smoothstep(0., .62, sy) : smoothstep(0., -.85, sy) * .86); float sd = max(dot(d, uSun), 0.); return w + uSunC * (pow(sd, 700.) * 9. + pow(sd, 24.) * .16 + pow(sd, 5.) * .05);
 #endif

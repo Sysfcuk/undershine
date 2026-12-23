@@ -45,12 +45,12 @@ pub const TASTE: Taste = Taste { open: 6, safe: 12, tempo: 31 };
 struct When { board: u64, turns: bool, gone: u64, doom: [(u64, i32); 2] }
 const AHEAD: usize = 64;
 
-struct Search { g: &'static Geo, taste: Taste, when: Vec<When>, spun: Vec<[u64; 256]>, moving: bool, clock: u32, tt: Vec<Entry>, nodes: u64, limit: u64, out: bool }
+struct Search<'a> { g: &'a Geo, taste: Taste, when: Vec<When>, spun: Vec<[u64; 256]>, moving: bool, clock: u32, tt: Vec<Entry>, nodes: u64, limit: u64, out: bool }
 
 struct List { m: [(i32, Move); 400], n: usize }
 
-impl Search {
-    fn new(g: &'static Geo, mut board: u64, limit: u64, taste: Taste, orbit: Orbit, clock: u32) -> Search {
+impl<'a> Search<'a> {
+    fn new(g: &'a Geo, mut board: u64, limit: u64, taste: Taste, orbit: Orbit, clock: u32) -> Search<'a> {
         let moving = !orbit.still();
         let when = (0..AHEAD as u32).map(|d| {
             let n = (clock + d) / EVERY; // turnings so far
@@ -115,11 +115,11 @@ impl Search {
         for t in Bits(steps) {
             // the same cell from any neighbour gives the same position
             let m = Move { from: (self.g.near[t] & p.me).trailing_zeros() as u8, to: t as u8 };
-            let s = 200 * (self.g.near[t] & p.foe).count_ones() as i32 + 100 - 8 * edge_after(t);
+            let s = 200 * self.g.turns(t, p.me, p.foe).count_ones() as i32 + 100 - 8 * edge_after(t);
             l.m[l.n] = (if m == first { INF } else { s }, m); l.n += 1;
         }
         for t in Bits(self.g.spread_far(p.me) & empty) {
-            let gain = (self.g.near[t] & p.foe).count_ones() as i32;
+            let gain = self.g.turns(t, p.me, p.foe).count_ones() as i32;
             for f in Bits(self.g.far[t] & p.me) {
                 if l.n == 400 { break; }
                 let m = Move { from: f as u8, to: t as u8 };
@@ -161,7 +161,7 @@ impl Search {
             if depth == 1 && k > 0 && room {
                 // last ply: this move's material is known, and position is worth a piece and a half at most
                 let step = (self.g.near[m.from as usize] >> m.to & 1) as i32;
-                let most = base + 100 * step + 200 * (self.g.near[m.to as usize] & p.foe).count_ones() as i32 + margin;
+                let most = base + 100 * step + 200 * self.g.turns(m.to as usize, p.me, p.foe).count_ones() as i32 + margin;
                 if most <= alpha { best = best.max(most); continue; }
             }
             let n = self.child(p, m, ply);
@@ -193,8 +193,9 @@ impl Rng {
 pub fn choose(p: Pos, board: u64, skill: f32, seed: u64) -> Option<Move> { choose_with(p, board, skill, seed, TASTE) }
 pub fn choose_orbit(p: Pos, board: u64, skill: f32, seed: u64, orbit: Orbit, clock: u32) -> Option<Move> { choose_any(&FLAT, p, board, skill, seed, TASTE, orbit, clock) }
 pub fn choose_wild(p: Pos, board: u64, skill: f32, seed: u64) -> Option<Move> { choose_any(&WILD, p, board, skill, seed, TASTE, Orbit::default(), 0) }
+pub fn choose_lit(g: &Geo, p: Pos, board: u64, skill: f32, seed: u64) -> Option<Move> { choose_any(g, p, board, skill, seed, TASTE, Orbit::default(), 0) }
 pub fn choose_with(p: Pos, board: u64, skill: f32, seed: u64, taste: Taste) -> Option<Move> { choose_any(&FLAT, p, board, skill, seed, taste, Orbit::default(), 0) }
-fn choose_any(g: &'static Geo, p: Pos, board: u64, skill: f32, seed: u64, mut taste: Taste, orbit: Orbit, clock: u32) -> Option<Move> {
+fn choose_any(g: &Geo, p: Pos, board: u64, skill: f32, seed: u64, mut taste: Taste, orbit: Orbit, clock: u32) -> Option<Move> {
     let style = Style::of(skill);
     let mut rng = Rng::new(seed + 1);
     // a slightly different mood each move, so a strong opponent doesn't replay the same game

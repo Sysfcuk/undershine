@@ -17,6 +17,9 @@
 //! On a *wild* board (see `Geo`) the hexagon has no edge. Copies of it tile the plane, so walking off
 //! one side brings you back on another: every cell has six neighbours and nowhere is a corner. There,
 //! too, an empty cell with one side's pieces all round it is theirs: it fills in by itself.
+//!
+//! On a *lit* board strings of lights run from cell to cell, wired in series. Land on a string and the
+//! current runs from there both ways along it, turning every enemy it passes, until it meets a gap.
 
 pub mod ai;
 
@@ -69,11 +72,37 @@ const fn ring(d: i32, wild: bool) -> [u64; N] {
 pub const NEAR: [u64; N] = ring(1, false);
 pub const FAR: [u64; N] = ring(2, false);
 
-/// Who is next to whom, and whether surrounded gaps fill in.
-pub struct Geo { pub near: [u64; N], pub far: [u64; N], pub fills: bool }
-pub static FLAT: Geo = Geo { near: NEAR, far: FAR, fills: false };
-pub static WILD: Geo = Geo { near: ring(1, true), far: ring(2, true), fills: true };
+/// Who is next to whom, whether surrounded gaps fill in, and the way the current runs from each cell
+/// (`runs`: for each cell, the cells along each string in each direction, nearest first).
+pub struct Geo { pub near: [u64; N], pub far: [u64; N], pub fills: bool, pub runs: Vec<Vec<Vec<u8>>> }
+pub static FLAT: Geo = Geo { near: NEAR, far: FAR, fills: false, runs: Vec::new() };
+pub static WILD: Geo = Geo { near: ring(1, true), far: ring(2, true), fills: true, runs: Vec::new() };
 impl Geo {
+    /// A flat board with these strings of lights on it. A string that ends where it began is a loop.
+    pub fn lit(strings: &[Vec<u8>]) -> Geo {
+        let mut runs = vec![Vec::new(); N];
+        for s in strings {
+            let looped = s.len() > 3 && s[0] == s[s.len() - 1];
+            let s = if looped { &s[..s.len() - 1] } else { &s[..] };
+            for (k, &c) in s.iter().enumerate() {
+                let (on, back): (Vec<u8>, Vec<u8>) = if looped {
+                    let n = s.len(); ((1..n).map(|j| s[(k + j) % n]).collect(), (1..n).map(|j| s[(k + n - j) % n]).collect())
+                } else { (s[k + 1..].to_vec(), s[..k].iter().rev().copied().collect()) };
+                for r in [on, back] { if !r.is_empty() { runs[c as usize].push(r); } }
+            }
+        }
+        Geo { near: NEAR, far: FAR, fills: false, runs }
+    }
+    /// Every piece the current reaches from `t`, given which cells have a piece on them.
+    #[inline]
+    pub fn current(&self, t: usize, taken: u64) -> u64 {
+        let mut o = 0;
+        if let Some(rs) = self.runs.get(t) { for r in rs { for &c in r { if taken >> c & 1 == 0 { break; } o |= 1 << c; } } }
+        o
+    }
+    /// The enemies that turn when `mine` lands on `t`.
+    #[inline]
+    pub fn turns(&self, t: usize, mine: u64, foe: u64) -> u64 { (self.near[t] | self.current(t, mine | foe)) & foe }
     #[inline]
     pub fn spread(&self, mut m: u64) -> u64 { let mut o = 0; while m != 0 { o |= self.near[m.trailing_zeros() as usize]; m &= m - 1; } o }
     #[inline]
@@ -173,8 +202,8 @@ impl Pos {
     #[inline]
     pub fn play_on(self, g: &Geo, m: Move, board: u64) -> Pos {
         let (f, t) = (m.from as usize, m.to as usize);
-        let flips = g.near[t] & self.foe;
         let keep = if g.near[f] >> t & 1 == 1 { self.me } else { self.me & !(1 << f) };
+        let flips = g.turns(t, keep, self.foe); // (leaping off a string leaves a gap in it)
         let (mine, foe) = (keep | flips | 1 << t, self.foe & !flips);
         Pos { me: foe, foe: mine | g.enclosed(mine, foe, board) }
     }
@@ -212,6 +241,23 @@ impl Pos {
 #[no_mangle] pub extern "C" fn wild_enclosed(me: u64, foe: u64, board: u64) -> u64 { WILD.enclosed(me, foe, board) }
 #[no_mangle] pub extern "C" fn wild_think(me: u64, foe: u64, board: u64, skill: u32, seed: u32) -> i32 {
     match ai::choose_wild(Pos { me, foe }, board, skill as f32, seed as u64) { Some(m) => (m.from as i32) << 8 | m.to as i32, None => -1 }
+}
+
+// Lit boards: tell it the strings (cell by cell, `fresh` at the start of each), then ask as usual.
+#[derive(Default)]
+struct Lamps { strings: Vec<Vec<u8>>, geo: Option<Geo> }
+thread_local! { static LAMPS: std::cell::RefCell<Lamps> = Default::default(); }
+#[no_mangle] pub extern "C" fn lit_clear() { LAMPS.with(|l| *l.borrow_mut() = Lamps::default()) }
+#[no_mangle] pub extern "C" fn lit_add(cell: u32, fresh: u32) {
+    LAMPS.with(|l| { let mut l = l.borrow_mut(); if fresh != 0 || l.strings.is_empty() { l.strings.push(Vec::new()); } l.strings.last_mut().unwrap().push((cell as u8).min(N as u8 - 1)); l.geo = None; })
+}
+fn lamps<T>(f: impl FnOnce(&Geo) -> T) -> T { LAMPS.with(|l| { let l = &mut *l.borrow_mut(); let s = &l.strings; f(l.geo.get_or_insert_with(|| Geo::lit(s))) }) }
+/// What a move would turn.
+#[no_mangle] pub extern "C" fn lit_turns(from: u32, to: u32, me: u64, foe: u64) -> u64 {
+    lamps(|g| g.turns(to as usize, if g.near[from as usize] >> to & 1 == 1 { me } else { me & !(1 << from) }, foe))
+}
+#[no_mangle] pub extern "C" fn lit_think(me: u64, foe: u64, board: u64, skill: u32, seed: u32) -> i32 {
+    match lamps(|g| ai::choose_lit(g, Pos { me, foe }, board, skill as f32, seed as u64)) { Some(m) => (m.from as i32) << 8 | m.to as i32, None => -1 }
 }
 
 /// An orbiting board after its `n`th turning; use it for each side's pieces and for the cells.
@@ -262,6 +308,26 @@ mod tests {
                 p = p.play_on(&WILD, m, ALL); n += 1; assert!(p.me & p.foe == 0 && n < 400);
             }
         }
+    }
+
+    #[test]
+    fn current_runs_to_the_first_gap() {
+        let row: Vec<u8> = (-4..=4).map(|q| at(q, 0) as u8).collect();
+        let g = Geo::lit(&[row]);
+        let m = |v: &[i8]| v.iter().fold(0u64, |m, &q| m | 1 << at(q, 0));
+        // from the middle: through friends, up to the gap at 3; nothing the other way past the gap at -2
+        assert_eq!(g.turns(at(0, 0), m(&[1]), m(&[2, 4, -1, -3])), m(&[2, -1]));
+        // a leap along the string leaves a gap behind it, which stops the current
+        let p = Pos { me: m(&[-2]), foe: m(&[-3, -1, 1, 2]) };
+        let n = p.play_on(&g, Move { from: at(-2, 0) as u8, to: at(0, 0) as u8 }, ALL);
+        assert_eq!((n.foe, n.me), (m(&[-1, 0, 1, 2]), m(&[-3])));
+        // off the string it's the ordinary game
+        assert_eq!(g.turns(at(0, 2), 0, m(&[1, 2])), 0);
+        // round a loop, both ways; one gap anywhere still leaves it all lit
+        let l: Vec<u8> = LOOP[2][..12].iter().copied().chain([LOOP[2][0]]).collect();
+        let g = Geo::lit(&[l]); let t = LOOP[2][0] as usize;
+        assert_eq!(g.turns(t, 0, RING[2] & !(1 << t) & !(1 << LOOP[2][5])), RING[2] & !(1 << t) & !(1 << LOOP[2][5]));
+        assert_eq!(g.turns(t, 0, RING[2] & !(1 << t) & !(1 << LOOP[2][2]) & !(1 << LOOP[2][9])).count_ones(), 3);
     }
 
     #[test] fn rings() {

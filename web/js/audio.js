@@ -24,6 +24,10 @@
 // under it is only four chords, and the tune only five notes, so it agrees with itself wherever it's got to.
 // Spring brings birds and a strummed string; winter turns the same tune to ice.
 
+// Glimmerwood is a row of handbell ringers standing across the clearing, two beats to the bar. Each of them
+// holds one note, so the tune walks from side to side as it goes along the line, and a celesta, sleigh
+// bells, a plucked bass and, late on, a choir join in as the lights come up.
+
 let S16 = 60 / 76 / 4; const hz = (m) => 440 * 2 ** ((m - 69) / 12);
 const PENTA = [52, 54, 56, 59, 61]; // E F# G# B C#
 const scale = (k) => PENTA[((k % 5) + 5) % 5] + 12 * Math.floor(k / 5); // the k-th note of the scale, from E3
@@ -104,11 +108,26 @@ const ROUND = [
   [[0, 71, 3], [4, 76, 3], [8, 80, 3], [12, 83, 4]],
   [[0, 85, 5], [6, 83, 2], [8, 80, 3], [12, 78, 3]],
 ];
+// glimmerwood: six quavers to the bar (twelve steps). The tune falls through the chord and climbs home
+const GLIM_A = [[49, [56, 61, 64, 68]], [45, [57, 61, 64, 68]], [40, [56, 59, 64, 71]], [47, [59, 63, 66, 71]]]; // C#m · Amaj7 · E · B
+const GLIM_B = [[42, [57, 61, 64, 66]], [49, [56, 61, 64, 71]], [45, [57, 61, 64, 71]], [47, [57, 63, 66, 71]]]; // F#m7 · C#m7 · Aadd9 · B7
+const GLIM_HOOK = [
+  [[0, 80, 4], [4, 76, 2], [6, 73, 4], [10, 76, 2]],
+  [[0, 81, 4], [4, 80, 2], [6, 76, 6]],
+  [[0, 83, 4], [4, 80, 2], [6, 78, 2], [8, 76, 2], [10, 78, 2]],
+  [[0, 75, 8], [8, 71, 2], [10, 75, 2]],
+];
+const GLIM_REPLY = [
+  [[0, 78, 2], [2, 81, 2], [4, 85, 4], [8, 81, 4]],
+  [[0, 80, 6], [6, 76, 6]],
+  [[0, 76, 2], [2, 81, 2], [4, 85, 4], [8, 83, 4]],
+  [[0, 83, 4], [4, 78, 2], [6, 75, 6]],
+];
 // each world's band: tempo, level and the overtone of its bells
-const BANDS = { lake: { bpm: 76, trim: 1, ratio: 3.51 }, synthwave: { bpm: 104, trim: 1.45, ratio: 2 }, inkfold: { bpm: 126, trim: 2.1, ratio: 4 }, ringfall: { bpm: 90, trim: 1.5, ratio: 3 }, everwild: { bpm: 100, trim: 1.85, ratio: 4 } };
+const BANDS = { lake: { bpm: 76, trim: 1, ratio: 3.51 }, synthwave: { bpm: 104, trim: 1.45, ratio: 2 }, inkfold: { bpm: 126, trim: 2.1, ratio: 4 }, ringfall: { bpm: 90, trim: 1.5, ratio: 3 }, everwild: { bpm: 100, trim: 1.85, ratio: 4 }, glimmerwood: { bpm: 106, trim: 1.7, ratio: 3 } };
 
 export function createAudio(context, theme = 'lake') {
-  let band = BANDS[theme] ? theme : 'lake', neon = band === 'synthwave', paper = band === 'inkfold', ringed = band === 'ringfall', wild = band === 'everwild', L_, R_, pump, trim; const beats = []; S16 = 15 / BANDS[band].bpm;
+  let band = BANDS[theme] ? theme : 'lake', neon = band === 'synthwave', paper = band === 'inkfold', ringed = band === 'ringfall', wild = band === 'everwild', glim = band === 'glimmerwood', L_, R_, pump, trim; const beats = []; S16 = 15 / BANDS[band].bpm;
   let ctx = context || null, out, music, sfx, duck, veil, hall, echo, noiseBuf, started = false, live = !context;
   const want = { music: 1, sfx: 1 };
   // what the music is told about the game
@@ -289,7 +308,28 @@ if (play && lead > 0.2 && l > 2) synth(k - 12, t, S16 * l * 0.9, 0.026, { type: 
     if (warm > 0.12 && s === 9 && (bar * 7) % 5 < 2) for (let i = 0, k = 3 + ((bar * 3) % 3); i < k; i++) tone(2300 + ((bar * 37 + i * 53) % 9) * 90, t + i * 0.085 + rand(0, 0.02), 0.07, 0.012, { to: 3100 + ((bar * 13 + i * 29) % 7) * 120, glide: 0.05, dest: music, wet: 0.5, p: ((bar * 5) % 9) / 5 - 0.8 });
     if (cold > 0.12 && s % 4 === 0) { noise(t, 0.10, 0.012 + 0.016 * cold, { f: 8600, q: 5, dest: music, wet: 0.2, p: -0.3 }); noise(t, 0.08, 0.008 + 0.010 * cold, { f: 6900, q: 7, dest: music, wet: 0.2, p: -0.3 }); }
   }
+  /** A handbell: a clear note with its twelfth, and a soft hum an octave under. Low notes stand on the left, high on the right. */
+  const spot = (m) => Math.max(-0.75, Math.min(0.75, (m - 78) / 13));
+  const ringer = (m, t, g, l = 4, o = {}) => { bell(m, t, g, { dest: music, dur: 0.9 + l * 0.22, bright: 0.42, wet: 0.5, ec: 0.18, p: spot(m), ...o }); tone(hz(m - 12), t, 0.5 + l * 0.12, g * 0.30, { a: 0.012, dest: music, wet: 0.4, p: spot(m) }); };
+  const jingle = (t, g, p = 0.3, dest = music) => { for (const [f, d] of [[5300, 0], [6900, 0.006], [8300, 0.011]]) noise(t + d + rand(0, 0.006), 0.11, g, { f: f * rand(0.97, 1.03), q: 9, a: 0.003, dest, wet: 0.18, p }); };
+  function glimSixteenth(n, t) {
+    if (state.scene === 'hush' || t < quietUntil) return;
+    const s = n % 12, bar = Math.floor(n / 12), b4 = bar % 4, turn = Math.floor(bar / 4) % 4, play = state.scene === 'play', { fill, lead, heat } = state;
+    const e = Math.min(1, (play ? 0.25 : 0) + fill * 0.65 + heat * 0.35), late = play && fill > 0.72, dark = play && lead < -0.18, answer = turn === 1 || turn === 3, [root, ch] = (answer ? GLIM_B : GLIM_A)[b4], len = S16 * 12, up = 500 * Math.max(0, lead) - (dark ? 200 : 0);
+    if (s % 6 === 0) { beats.push(t); if (beats.length > 12) beats.shift(); }
+    if (s === 0) { pad(ch, t, len, 720 + 900 * e + up, 0.016 + 0.008 * e); if (late || (!play && turn === 2)) { choir(ch[2] + 12, t, len, 0.030); choir(ch[1] + 12, t, len, 0.018); } }
+    if (s === 0) pluck(root, t, 0.9, play ? 0.12 : 0.085); if (play && s === 6) pluck(root + 7, t, 0.5, 0.075); if (e > 0.5 && s === 10) pluck(root + 12, t, 0.25, 0.05);
+    // the row of ringers; ahead, a second row answers in thirds, behind, they drop an octave
+    const line = turn === 3 && e < 0.4 ? null : turn === 1 && !play ? null : answer ? GLIM_REPLY : GLIM_HOOK;
+    if (line) for (const [at, m, l] of line[b4]) if (at === s) { const k = m - (dark ? 12 : 0), g = (play ? 0.080 : 0.092) * (s % 6 ? 0.8 : 1) * rand(0.92, 1.05); ringer(k, t + rand(0, 0.008), g, l); if (play && lead > 0.2 && l > 2) { const h = [...ch, ...ch.map((c) => c + 12)].filter((c) => c < k - 2).at(-1); if (h) ringer(h, t + 0.015, g * 0.42, l); } if (l > 5) ringer(k, t + S16 * 2, g * 0.22, 2); }
+    // celesta: round and round the chord, faster as the board fills
+    if ((play ? e > 0.45 || s % 2 === 0 : s % 4 === 0) && (play || turn % 2)) { const f = [0, 2, 1, 3, 2, 1][(play && e > 0.45 ? s : s / 2) % 6]; bell(ch[f] + 12 + (e > 0.6 && s > 5 ? 12 : 0), t, 0.014 + 0.012 * e, { dest: music, dur: 0.55, bright: 0.25, wet: 0.35, ec: 0.14, p: Math.sin(n * 0.52) * 0.5 }); }
+    // sleigh bells, a soft drum, and boots in the leaves
+    if (play && e > 0.30 && s % 2 === 0) jingle(t, (s % 6 === 0 ? 0.030 : 0.014) * (0.6 + 0.7 * e)); if (!play && s === 0 && turn === 0) jingle(t, 0.012);
+    if (play && e > 0.46 && (s === 0 || (e > 0.62 && s === 8))) tone(104, t, 0.26, 0.11 * (0.6 + 0.5 * e), { to: 50, glide: 0.08, dest: music, wet: 0.08 }); if (play && e > 0.52 && s === 6) noise(t, 0.10, 0.028 + 0.018 * e, { f: 1500, q: 0.9, dest: music, wet: 0.25, p: -0.2 });
+  }
   function sixteenth(n, t) {
+    if (glim) return glimSixteenth(n, t);
     if (wild) return wildSixteenth(n, t);
     if (ringed) return ringSixteenth(n, t); if (neon) return neonSixteenth(n, t); if (paper) return paperSixteenth(n, t);
     const s = n % 16, bar = Math.floor(n / 16), b4 = bar % 4, phrase = Math.floor(bar / 4), play = state.scene === 'play', { fill, lead, heat } = state;
@@ -356,7 +396,7 @@ if (play && lead > 0.2 && l > 2) synth(k - 12, t, S16 * l * 0.9, 0.026, { type: 
   const api = {
     state, board: null, onNote: null, // (ringfall: who is on each arc, and a word when its note sounds)
     /** Hand over to the other world's band, on a fresh phrase. */
-    theme(id) { if (id === band || !BANDS[id]) return; band = id; neon = id === 'synthwave'; paper = id === 'inkfold'; ringed = id === 'ringfall'; wild = id === 'everwild'; S16 = 15 / BANDS[id].bpm; beats.length = 0; pos = 0; slid = 0; if (!started) return; const t = ctx.currentTime; L_.delayTime.setValueAtTime(S16 * 3, t); R_.delayTime.setValueAtTime(S16 * 3, t); pump.gain.cancelScheduledValues(t); pump.gain.setValueAtTime(1, t); trim.gain.setValueAtTime(BANDS[band].trim, t + 0.4); music.gain.cancelScheduledValues(t); music.gain.setValueAtTime(0, t); music.gain.setTargetAtTime(want.music, t + 0.45, 0.2); nextAt = Math.max(t + 0.5, quietUntil); },
+    theme(id) { if (id === band || !BANDS[id]) return; band = id; neon = id === 'synthwave'; paper = id === 'inkfold'; ringed = id === 'ringfall'; wild = id === 'everwild'; glim = id === 'glimmerwood'; S16 = 15 / BANDS[id].bpm; beats.length = 0; pos = 0; slid = 0; if (!started) return; const t = ctx.currentTime; L_.delayTime.setValueAtTime(S16 * 3, t); R_.delayTime.setValueAtTime(S16 * 3, t); pump.gain.cancelScheduledValues(t); pump.gain.setValueAtTime(1, t); trim.gain.setValueAtTime(BANDS[band].trim, t + 0.4); music.gain.cancelScheduledValues(t); music.gain.setValueAtTime(0, t); music.gain.setTargetAtTime(want.music, t + 0.45, 0.2); nextAt = Math.max(t + 0.5, quietUntil); },
     /** 1 on each beat, falling away until the next; for lights that keep time. */
     beat() { if (!started || !want.music || ctx.state !== 'running') return 0; const t = ctx.currentTime; let b = 0; for (const x of beats) if (x <= t) b = Math.exp(-(t - x) * 6); return b; },
     /** Call from the first tap: browsers won't make a sound before one. */
@@ -365,17 +405,17 @@ if (play && lead > 0.2 && l > 2) synth(k - 12, t, S16 * l * 0.9, 0.026, { type: 
     set(k, v) { want[k] = v; const n = k === 'music' ? music : sfx; if (n) n.gain.setTargetAtTime(k === 'sfx' ? v * 1.7 : v, ctx.currentTime, 0.08); },
     scene(s) { if (state.scene === s) return; state.scene = s; if (started && s === 'play') { pos = Math.ceil(pos / 16) * 16 % 64 === 0 ? pos : pos; } if (s === 'title') { state.fill = state.lead = state.heat = 0; } },
     mood(fill, lead, season = 0) { state.fill = fill; state.lead = lead; state.season = season; },
-    move(side, step) { if (!ok()) return; const t = T(); run = 0; if (wild && side) { api.crunch(step ? 0.10 : 0.16); bell(scale(11), t, 0.035, { dur: 1, bright: 1.2, wet: 0.5 }); if (!step) noise(t, 0.4, 0.05, { f: 2600, to: 7000, q: 2, a: 0.2, wet: 0.5 }); } else if (side) { gloop(step ? scale(2) : scale(0), t, 0.24, { dur: step ? 0.32 : 0.16, up: step ? 1.7 : 2.4 }); } else { api.rustle(0.11, step ? 0.16 : 0.30); bell(scale(7), t, 0.05, { dur: 0.9, bright: 0.8 }); if (!step) noise(t, 0.35, 0.05, { f: 1200, to: 4200, q: 2, a: 0.15 }); } },
+    move(side, step) { if (!ok()) return; const t = T(); run = 0; if (glim) { if (side) { jingle(t, 0.055, 0, sfx); for (let i = 0; i < (step ? 1 : 2); i++) { tone(150, t + i * 0.09, 0.09, 0.12, { to: 70, glide: 0.04, wet: 0.15 }); noise(t + i * 0.09, 0.06, 0.07, { f: 2200, q: 1, wet: 0.12 }); } } else { tone(hz(scale(2)), t, 0.32, 0.035, { type: 'sawtooth', a: 0.02, wet: 0.25 }); bell(scale(7), t, 0.055, { dur: 0.9, bright: 0.7 }); for (let i = 0; i < 4; i++) noise(t + i * rand(0.03, 0.05), 0.012, 0.05, { f: 4200, q: 2, wet: 0.2 }); } if (!step) noise(t, 0.35, 0.045, { f: 1200, to: 4600, q: 2, a: 0.15 }); } else if (wild && side) { api.crunch(step ? 0.10 : 0.16); bell(scale(11), t, 0.035, { dur: 1, bright: 1.2, wet: 0.5 }); if (!step) noise(t, 0.4, 0.05, { f: 2600, to: 7000, q: 2, a: 0.2, wet: 0.5 }); } else if (side) { gloop(step ? scale(2) : scale(0), t, 0.24, { dur: step ? 0.32 : 0.16, up: step ? 1.7 : 2.4 }); } else { api.rustle(0.11, step ? 0.16 : 0.30); bell(scale(7), t, 0.05, { dur: 0.9, bright: 0.8 }); if (!step) noise(t, 0.35, 0.05, { f: 1200, to: 4200, q: 2, a: 0.15 }); } },
     stick(k) { if (!ok()) return; const t = T(); bell(scale(6 + k), t, 0.045, { dur: 0.7, bright: 1.3, wet: 0.3, p: k * 0.12 - 0.3 }); noise(t, 0.03, 0.06, { f: 2600, q: 1 }); },
-    land(side, step) { if (!ok()) return; const t = T(); tone(110, t, 0.22, step ? 0.10 : 0.17, { to: 52, glide: 0.09, wet: 0.2 }); if (wild && side) { api.crunch(0.18); } else if (side) { api.clang(3, 0.026); gloop(scale(1), t, 0.26, { dur: 0.24, up: 1.3 }); noise(t, 0.09, 0.07, { f: 900, q: 1 }); } },
+    land(side, step) { if (!ok()) return; const t = T(); tone(110, t, 0.22, step ? 0.10 : 0.17, { to: 52, glide: 0.09, wet: 0.2 }); if (glim && side) { api.crunch(0.13); jingle(t + 0.02, 0.07, 0, sfx); } else if (wild && side) { api.crunch(0.18); } else if (side && !glim) { api.clang(3, 0.026); gloop(scale(1), t, 0.26, { dur: 0.24, up: 1.3 }); noise(t, 0.09, 0.07, { f: 900, q: 1 }); } },
     /** Chrome rings a little when it lands or spreads. */
     crunch(g) { if (!ok()) return; const t = T(); for (let i = 0; i < 4; i++) noise(t + i * 0.022 + rand(0, 0.01), 0.05, g * rand(0.5, 1), { f: rand(1700, 3400), q: 1.1, wet: 0.12 }); },
     rustle(g, d = 0.12) { if ((paper || wild) && ok()) { const t = T(); for (let i = 0; i < 3; i++) noise(t + i * d * 0.33 + rand(0, 0.012), d * 0.5, g * rand(0.6, 1), { f: rand(2600, 5200), to: rand(3000, 7000), q: 0.9, a: 0.008, wet: 0.12, p: rand(-0.3, 0.3) }); } },
     clang(k, g) { if (neon && ok()) bell(scale(k), T() + 0.02, g, { dur: 0.8, bright: 1.6, ratio: 1.41, wet: 0.4 }); },
-    turn(side) { if (!ok()) return; const t = T(), k = run++; state.heat = Math.min(1, state.heat + 0.14); if (wild && side) { api.crunch(0.10); bell(scale(9 + k), t, 0.085, { dur: 1.7, bright: 1.5, ec: 0.3, wet: 0.6 }); bell(scale(12 + k), t + 0.05, 0.035, { dur: 1.2, bright: 1.2, wet: 0.7 }); } else if (side) { api.clang(6 + k, 0.030); gloop(scale(3 + k), t, 0.20, { dur: 0.2, up: 1.8 }); tone(hz(scale(8 + k)), t + 0.05, 0.5, 0.05, { wet: 0.5, ec: 0.2 }); } else { api.rustle(0.10); bell(scale(8 + k), t, 0.10, { dur: 1.5, bright: 1.1, ec: 0.3 }); bell(scale(10 + k), t + 0.03, 0.045, { dur: 1.1, bright: 0.8 }); } noise(t, 0.08, 0.06, { f: side ? 700 : 3600, q: 1 }); },
+    turn(side) { if (!ok()) return; const t = T(), k = run++; state.heat = Math.min(1, state.heat + 0.14); if (glim) { bell(scale(8 + k), t, 0.10, { dur: 1.7, bright: 0.8, ec: 0.3, wet: 0.5 }); if (side) { jingle(t, 0.05, 0, sfx); bell(scale(6 + k), t + 0.02, 0.05, { dur: 1.3, bright: 0.4 }); } else { tone(hz(scale(3 + k)), t, 0.28, 0.028, { type: 'sawtooth', a: 0.012, wet: 0.3 }); bell(scale(11 + k), t + 0.05, 0.032, { dur: 1.1, bright: 1 }); } } else if (wild && side) { api.crunch(0.10); bell(scale(9 + k), t, 0.085, { dur: 1.7, bright: 1.5, ec: 0.3, wet: 0.6 }); bell(scale(12 + k), t + 0.05, 0.035, { dur: 1.2, bright: 1.2, wet: 0.7 }); } else if (side) { api.clang(6 + k, 0.030); gloop(scale(3 + k), t, 0.20, { dur: 0.2, up: 1.8 }); tone(hz(scale(8 + k)), t + 0.05, 0.5, 0.05, { wet: 0.5, ec: 0.2 }); } else { api.rustle(0.10); bell(scale(8 + k), t, 0.10, { dur: 1.5, bright: 1.1, ec: 0.3 }); bell(scale(10 + k), t + 0.03, 0.045, { dur: 1.1, bright: 0.8 }); } noise(t, 0.08, 0.06, { f: side ? 700 : 3600, q: 1 }); },
     fill(k) { if (!ok()) return; bell(scale(5 + (k % 15)), T(), 0.05, { dur: 0.7 }); },
     fx(name, k) { if (!ok()) return; const n = ctx.currentTime; if (n - (lastFx[name] || -1) < 0.035) return; lastFx[name] = n; FX[name]?.(T(), k); },
-    pick(side) { if (!ok()) return; const t = T(); if (wild && side) bell(scale(12), t, 0.045, { dur: 0.7, bright: 1.3 }); else if (side) gloop(scale(4), t, 0.12, { dur: 0.13, up: 1.5 }); else { api.rustle(0.07, 0.09); bell(scale(10), t, 0.05, { dur: 0.6, bright: 0.7 }); } },
+    pick(side) { if (!ok()) return; const t = T(); if (glim && side) { jingle(t, 0.05, 0, sfx); bell(scale(7), t, 0.04, { dur: 0.7, bright: 0.5 }); } else if (wild && side) bell(scale(12), t, 0.045, { dur: 0.7, bright: 1.3 }); else if (side) gloop(scale(4), t, 0.12, { dur: 0.13, up: 1.5 }); else { api.rustle(0.07, 0.09); bell(scale(10), t, 0.05, { dur: 0.6, bright: 0.7 }); } },
     hover() { if (!ok()) return; tone(hz(scale(12)), T(), 0.05, 0.012, { wet: 0.3 }); },
     no() { if (!ok()) return; const t = T(); tone(hz(scale(1)), t, 0.12, 0.09, { type: 'triangle' }); tone(hz(scale(0)), t + 0.09, 0.16, 0.09, { type: 'triangle' }); },
     tap() { if (!ok()) return; const t = T(); tone(hz(scale(8)), t, 0.09, 0.05, { type: 'triangle' }); noise(t, 0.02, 0.04, { f: 4000 }); },
@@ -394,6 +434,14 @@ if (play && lead > 0.2 && l > 2) synth(k - 12, t, S16 * l * 0.9, 0.026, { type: 
         } else if (kind === 'lose') { // the spring runs down
           let at = 0.1; [[80, 0.32], [78, 0.36], [75, 0.42], [73, 0.52], [71, 0.66], [68, 0.86], [64, 1.1], [61, 0]].forEach(([n, d]) => { box(n, t + at, 0.09, { dur: 2, bright: 0.2 }); at += d; }); hit([49, 56, 61, 64], 0.1, 2.4, 0.028, 700); hit([42, 54, 57, 61], 2.5, 3, 0.028, 560); pluck(49, t + 0.1, 1.4, 0.14); pluck(42, t + 2.5, 1.8, 0.14);
         } else { pah(0, 45, [57, 61, 64]); pah(3, 40, [59, 64, 68]); hit([45, 57, 61, 64], 0, 3 * q, 0.03, 1400); hit([40, 59, 64, 66], 3 * q, 3, 0.03, 1300); tune([[0, 80], [1, 78], [2, 76], [3, 78], [4, 80], [5, 78], [6, 76]], 0.10, { dur: 1.7 }); }
+      } else if (glim && kind !== 'draw') {
+        const q = S16 * 6, peal = (list, g) => list.forEach(([at, n, l]) => ringer(n, t + at * q, g, l * 4));
+        if (kind === 'win') { // the tune with every ringer in, and then the whole row, top to bottom and back
+          [[0, 49, [56, 61, 64, 68]], [2, 45, [57, 61, 64, 68]], [4, 47, [59, 63, 66, 71]], [6, 40, [59, 64, 68, 71, 76]]].forEach(([at, r, c], i) => { const l = i === 3 ? 5 : 2; hit(c, at * q, l * q, 0.032, 2300); pluck(r, t + at * q, 1, 0.16); if (i < 3) pluck(r + 7, t + (at + 1) * q, 0.5, 0.09); choir(c[2] + 12, t + at * q, l * q, 0.040); choir(c[1] + 12, t + at * q, l * q, 0.024); });
+          const T_ = [[0, 80, 0.67], [0.67, 76, 0.33], [1, 80, 0.67], [1.67, 83, 0.33], [2, 85, 0.67], [2.67, 83, 0.33], [3, 80, 1], [4, 83, 0.67], [4.67, 85, 0.33], [5, 87, 1], [6, 88, 3]]; peal(T_, 0.095); peal(T_.map(([a, n, l]) => [a, n - 12, l]), 0.050); peal([[6, 80, 3], [6, 83, 3]], 0.05);
+          for (let i = 0; i < 12; i++) { jingle(t + (i * q) / 2, i % 2 ? 0.022 : 0.045); if (i % 2 === 0) tone(108, t + (i * q) / 2, 0.24, i % 4 ? 0.06 : 0.13, { to: 50, glide: 0.08, dest: m }); } const row = [15, 14, 13, 12, 11, 10, 9, 8, 7, 6]; for (let i = 0; i < 20; i++) { const k = scale((i < 10 ? row[i] : row[19 - i]) + 2); ringer(k, t + 7 * q + i * 0.085, 0.034, 3); }
+        } else { // the lights go off along the row
+          hit([49, 56, 61, 64], 0.1, 2.8, 0.030, 640); hit([42, 54, 57, 61], 2.9, 3.4, 0.030, 480); pluck(37, t + 0.1, 2, 0.12); pluck(42, t + 2.9, 2.4, 0.12); [[0.3, 80], [0.95, 76], [1.6, 73], [2.3, 75], [2.9, 73], [3.8, 69], [4.8, 66]].forEach(([at, n], i) => ringer(n, t + at, 0.085 - i * 0.007, 6, { bright: 0.25, wet: 0.8 })); }
       } else if (wild && kind !== 'draw') {
         const q = S16 * 4, sing = (list, v, g, p) => list.forEach(([at, n, l]) => v(n, t + at * q, g, p, l * q)), W = (n, at, g, p, l) => whistle(n, at, l, g, p), K = (n, at, g, p) => thumb(n, at, g, p);
         if (kind === 'win') { // the round comes home: every voice together at last
