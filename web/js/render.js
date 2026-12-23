@@ -58,6 +58,12 @@ function crystalMesh() {
   });
   return { attribs: [[new Float32Array(P), 3], [new Float32Array(F), 1]] };
 }
+function diamondMesh() {
+  // two four-sided pyramids base to base; the shader stretches them (heights here are fractions)
+  const P = [], F = [], w = S.WAIST, c = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  for (let i = 0; i < 4; i++) { const a = c[i], b = c[(i + 1) % 4], A = [a[0], w, a[1]], B = [b[0], w, b[1]]; P.push(...A, 0, 1, 0, ...B, ...A, ...B, 0, 0, 0); F.push(i, i, i, i + 4, i + 4, i + 4); }
+  return { attribs: [[new Float32Array(P), 3], [new Float32Array(F), 1]] };
+}
 const QUAD = { attribs: [[new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), 2]] };
 const BOX = (() => { const o = []; for (const [a, b, c] of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) for (const s of [-1, 1]) for (const [u, v] of (s > 0 ? [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]] : [[-1, -1], [1, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]])) { const p = [0, 0, 0]; p[a] = s; p[b] = u; p[c] = v; o.push(...p); } return { attribs: [[new Float32Array(o), 3]] }; })();
 
@@ -115,6 +121,7 @@ export function createRenderer(canvas, themeId) {
     board: instanced(gl, col, 3, 61), cave: instanced(gl, col, 3, 1700, gl.STATIC_DRAW), crystals: instanced(gl, cry, 4, 900), decor: instanced(gl, cry, 4, 260, gl.STATIC_DRAW),
     jelly: instanced(gl, BOX, 1, SLOTS), splats: instanced(gl, QUAD, 3, 400), glows: instanced(gl, QUAD, 3, 2600), drops: instanced(gl, QUAD, 2, 700), water: instanced(gl, QUAD, 1, 1, gl.STATIC_DRAW),
   };
+  const solids_ = { lake: L.crystals, synthwave: instanced(gl, diamondMesh(), 4, 900) }; L.crystals = solids_[theme.id];
   const N = { board: 61, cave: 0, crystals: 0, decor: 0, jelly: 0, splats: 0, glows: 0, drops: 0 };
 
   /** The cave: a skirt of broken columns, stepping stones, and walls that open towards the light. */
@@ -148,12 +155,12 @@ export function createRenderer(canvas, themeId) {
     const cluster = (x, y, z, size, k, tint) => { for (let i = 0; i < k && m < 258; i++) {
       const c = GEMS[(tint + (i % 3 === 2 ? 1 : 0)) % 5], yaw = rnd() * 6.28, lean = i ? 0.25 + rnd() * 0.55 : rnd() * 0.12, s = size * (i ? 0.45 + rnd() * 0.45 : 1);
       e.set([x + Math.cos(yaw) * lean * size * 0.25, y - 0.12, z + Math.sin(yaw) * lean * size * 0.25, s * 0.17, ...leanQuat(yaw, lean, rnd() * 6), ...c.map((v) => v * 0.9), 0.05, 4.2 + rnd() * 3.5, -0.1 - rnd() * 9, 0.7, y - 0.15], m * 16); m++; } };
-    for (const near of [true, false]) for (let i = 0; i < n; i++) {
+    if (!neon) for (const near of [true, false]) for (let i = 0; i < n; i++) {
       const x = d[i * 12], z = d[i * 12 + 1], h = d[i * 12 + 2], R = Math.hypot(x, z);
       if (near && R > 4.9 && R < 8.6 && h > -0.7 && rnd() < 0.2) cluster(x, h, z, 0.42 + rnd() * 0.5, 4, (rnd() * 5) | 0);
       if (!near && !neon && R > 11 && h > 0 && rnd() < 0.05) cluster(x, h, z, 1.2 + rnd() * 1.7, 5, (rnd() * 5) | 0);
     }
-    N.decor = m; L.decor.upload(m);
+    N.decor = m; if (m) L.decor.upload(m);
   }
   cave();
 
@@ -262,7 +269,7 @@ export function createRenderer(canvas, themeId) {
     return o.toDataURL();
   }
 
-  function setTheme(id) { const t = themeOf(id); if (t === theme) return; theme = t; neon = t.id === 'synthwave'; paint(GEMS, t.gems); paint(JELLY, t.jelly); P = compile(); bakeEnv(); sortedAt = [1e9, 0]; cave(); }
+  function setTheme(id) { const t = themeOf(id); if (t === theme) return; theme = t; neon = t.id === 'synthwave'; paint(GEMS, t.gems); paint(JELLY, t.jelly); P = compile(); L.crystals = solids_[t.id]; bakeEnv(); sortedAt = [1e9, 0]; cave(); }
 
   resize(true);
   return { setTheme, get theme() { return theme; }, gl, lists: L, counts: N, blobs, draw, resize, portrait, get aspect() { return W / H; }, get size() { return [W, H]; }, get tier() { return tier; }, setTier(t) { t = clamp(t, 0, TOP_TIER); if (t !== tier) { tier = t; resize(true); } }, view: (s) => view(s, s.eye, W, H) };

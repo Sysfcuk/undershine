@@ -6,7 +6,7 @@ import { clamp, lerp, smooth, smoother, leanQuat, hash, norm, cross, mul, perspe
 
 const TAU = Math.PI * 2, R0 = 0.46;
 export const SHARD = 0, BLOB = 1;
-let TINT, SPARK, MOTE, SHAFT; // the theme's colours
+let TINT, SPARK, MOTE, SHAFT, POOL, CAUSTIC, FLASH; // the theme's colours
 const SUN_XZ = [0.64, 0.76]; // where shadows fall
 const NEAR = CELLS.map(([x, z]) => CELLS.map((c, j) => [j, Math.hypot(c[0] - x, c[1] - z)]).filter(([, d]) => d > 0.1 && d < 1.1).map(([j]) => j));
 const dist = (a, b) => Math.hypot(CELLS[a][0] - CELLS[b][0], CELLS[a][1] - CELLS[b][1]);
@@ -17,7 +17,7 @@ const back = (t) => { t = clamp(t); const c = 1.9; return 1 + (c + 1) * Math.pow
 export function createStage(R, { calm = false } = {}) {
   // calm: no camera shake, hit-stop or slow-motion close-ups
   const L = R.lists, N = R.counts;
-  const dress = () => { ({ tint: TINT, spark: SPARK, mote: MOTE, shaft: SHAFT } = R.theme); }; dress();
+  const dress = () => { ({ tint: TINT, spark: SPARK, mote: MOTE, shaft: SHAFT, pool: POOL, caustic: CAUSTIC, flash: FLASH } = R.theme); }; dress();
   const S = { time: 0, eye: [0, 9, 9], look: [0, 0, 0], roll: 0, fov: 0.62, dim: 1, flash: [0, 0, 0], flashAt: [0, 1, 0], focus: 12, blur: 1, bloom: 0.065, vig: 0.5, sat: 1.08, fade: 0, night: 0, ripples: new Float32Array(32) };
   let snd = new Proxy({}, { get: () => () => {} });
   let onCine = () => {}, beat = () => 0;
@@ -43,6 +43,8 @@ export function createStage(R, { calm = false } = {}) {
   const slots = Array.from({ length: SLOTS }, (_, i) => SLOTS - 1 - i);
   function crystalSet(seed) {
     const c0 = (hash(seed * 3.1) * 5) | 0;
+    // synthwave: one tall diamond, hovering, with a ring of small ones in orbit
+    if (R.theme.id === 'synthwave') return Array.from({ length: 6 }, (_, k) => ({ yaw: k * 1.2566 + hash(seed) * 6, lean: 0, spin: hash(seed + k * 7) * 6, h: k ? 0.26 : 1.0, r: k ? 0.085 : 0.335, off: k ? 0.39 : 0, hover: k ? 0.20 + 0.16 * (k % 2) : 0.09, orbit: k ? 0.55 : 0, whirl: k ? 1.6 : 0.7, col: GEMS[(c0 + (k ? 1 + (k % 2) : 0)) % 5], seed: hash(seed * 7 + k) * 9 + 0.01 }));
     return Array.from({ length: 6 }, (_, k) => {
       const yaw = k * 1.2566 + hash(seed + k) * 0.7 + hash(seed) * 6, h = k ? 0.44 + 0.26 * hash(seed * 5 + k) : 0.98 + 0.14 * hash(seed + 4), r = k ? 0.098 + 0.036 * hash(seed + k * 3) : 0.165;
       return { yaw, lean: k ? 0.30 + 0.2 * hash(seed * 2 + k) : 0.05, spin: hash(seed + k * 7) * 6, h, r, off: k ? 0.135 : 0, col: GEMS[(c0 + k) % 5], seed: hash(seed * 7 + k) * 9 + 0.01 };
@@ -158,13 +160,13 @@ export function createStage(R, { calm = false } = {}) {
     const y = c.y;
     if (side === SHARD) { // jelly gives way as crystal erupts through it
       splash(c.x, y + 0.25, c.z, how === 'soft' ? 6 : 15, how === 'soft' ? 0.9 : 1.7, old.frost > 0.4 ? [0.7, 0.95, 1] : JELLY, 0.062);
-      flash(c.x, y + 0.7, c.z, [1.5, 0.9, 2.2], 1.6); burst(c.x, y + 0.3, c.z, SPARK[0], 22, 3.2, { up: 1 });
+      flash(c.x, y + 0.7, c.z, FLASH[0], 1.6); burst(c.x, y + 0.3, c.z, SPARK[0], 22, 3.2, { up: 1 });
       old.scaleTo = 0; old.sv = -4; old.linkTo = 0; loose.add(old); at(0.16, () => drop(old));
       const p = piece(SHARD, i, { scale: 1 }); p.grow = p.set.map(() => 0); p.erupt = 0; p.glow = 2.2; p.turnV = 2; pieces[i] = p;
       run(0.52, (u) => { p.grow = p.set.map((_, k) => back((u * 0.52 - k * 0.028) / 0.34)); });
     } else { // crystal founders as jelly wells up around it
       shatter(c.x, y + 0.1, c.z, how === 'soft' ? 5 : 11, how === 'soft' ? 1 : 2, old.set.map((s) => s.col));
-      flash(c.x, y + 0.7, c.z, [0.6, 1.9, 0.5], 1.6); burst(c.x, y + 0.3, c.z, SPARK[1], 18, 2.8, { up: 1 }); splash(c.x, y + 0.2, c.z, 9, 1.4, JELLY, 0.055);
+      flash(c.x, y + 0.7, c.z, FLASH[1], 1.6); burst(c.x, y + 0.3, c.z, SPARK[1], 18, 2.8, { up: 1 }); splash(c.x, y + 0.2, c.z, 9, 1.4, JELLY, 0.055);
       loose.add(old); const g = old.grow.slice(); run(0.24, (u) => { old.grow = g.map((v) => v * (1 - smooth(u))); old.y = -0.25 * u; }).then(() => drop(old));
       const p = piece(BLOB, i, { scale: 0.12 }); p.sv = 5; p.sqv = 9; p.glow = 1; pieces[i] = p;
     }
@@ -271,8 +273,9 @@ export function createStage(R, { calm = false } = {}) {
   // ---------------------------------------------------------------- filling the renderer's lists
   const frameDrops = [], frameChips = [];
   function crystalAt(p, k) {
-    const c = p.set[k], a = c.yaw + p.turn, g = cells[p.cell], y = height(p) + p.lift;
+    const c = p.set[k], a = c.yaw + p.turn + (c.orbit ? now * c.orbit : 0), g = cells[p.cell], y = height(p) + p.lift;
     let x = p.x + Math.cos(a) * c.off + p.wob[0] * 0.1, z = p.z + Math.sin(a) * c.off + p.wob[1] * 0.1, h = y - 0.03, tilt = c.lean + (p.wob[0] * Math.cos(a) + p.wob[1] * Math.sin(a)) * 0.12, spin = c.spin;
+    if (c.whirl) { spin += now * c.whirl + p.turn; h += (c.hover + 0.025 * Math.sin(now * 1.7 + p.seed + k)) * (1 - p.sad); }
     if (p.fly) { const u = p.fly.t[k], e = smooth(u), o = 1 - e; x += p.fly.fx * o; z += p.fly.fz * o; h += Math.sin(u * Math.PI) * p.fly.arc * (1 + k * 0.05); tilt += Math.sin(u * Math.PI) * 2.6; spin += u * 9; }
     if (p.sad) { tilt += p.sad * (0.25 + 0.5 * hash(c.seed)); h -= p.sad * 0.1; }
     if (p.shiver) { x += Math.sin(real * 47 + k) * 0.012 * p.shiver; z += Math.cos(real * 53 + k) * 0.012 * p.shiver; }
@@ -292,7 +295,7 @@ export function createStage(R, { calm = false } = {}) {
         let mass = 0; const br = 0.10 + 0.04 * Math.sin(now * 1.3 + p.seed);
         p.set.forEach((c, k) => { const g = p.grow[k] * p.scale; mass += g / 6; if (g < 0.02) return; const [x, h, z, a, tilt, spin, gy] = crystalAt(p, k); gem(x, h, z, c.r * Math.min(1.1, 0.35 + 0.65 * g) * Math.min(1, g * 3), leanQuat(a, tilt, spin), c.col.map((v) => v * (1 - p.sad * 0.45)), (br + p.glow * 0.30) * live, (c.h * g) / (c.r * Math.min(1.1, 0.35 + 0.65 * g)), c.seed, 0.5, p.fly ? -9 : gy + p.y + p.lift - 0.02); });
         const c1 = p.set[0].col, c2 = p.set[3].col, m = mass * live, hi = 1 / (1 + p.y * 1.4 + p.lift), [px, , pz] = p.fly ? crystalAt(p, 0) : [p.x, 0, p.z];
-        splat(px, pz, 1.5, 1, 0.30 * m * glowUp, 0.17 * m * glowUp, 0.46 * m * glowUp, 0, false, 0);
+        splat(px, pz, 1.5, 1, POOL[0][0] * m * glowUp, POOL[0][1] * m * glowUp, POOL[0][2] * m * glowUp, 0, false, 0);
         splat(px + 0.42, pz + 0.5, 0.66, 1.5, (c1[0] * 0.8 + c2[0] * 0.2) * 0.9 * m * hi, (c1[1] * 0.8 + c2[1] * 0.2) * 0.9 * m * hi, (c1[2] * 0.8 + c2[2] * 0.2) * 0.9 * m * hi, 0, true, 1);
         splat(px + 0.18, pz + 0.21, 0.55, 1.35, 0, 0, 0, 1.15 * mass * hi, true, 0);
       } else {
@@ -301,7 +304,7 @@ export function createStage(R, { calm = false } = {}) {
         const b = (SLOTS + i) * 4; B[b] = p.lean[0]; B[b + 1] = p.lean[1]; B[b + 2] = p.sq * (0.95 + 0.02 * Math.sin(now * 1.9 + p.seed * 3)); B[b + 3] = p.glow * 0.9 + p.shiver * 0.8;
         const q = (SLOTS * 2 + i) * 4; B[q] = lerp(JELLY[0], 0.72, f) * (1 - p.sad * 0.5); B[q + 1] = lerp(JELLY[1], 0.90, f) * (1 - p.sad * 0.5); B[q + 2] = lerp(JELLY[2], 0.98, f) * (1 - p.sad * 0.35); B[q + 3] = p.link;
         const n1 = (SLOTS * 3 + i) * 4, n2 = (SLOTS * 4 + i) * 4, near = p.near || []; for (let k = 0; k < 6; k++) B[(k < 4 ? n1 + k : n2 + k - 4)] = near[k] && !near[k][1].dead ? near[k][1].slot : -1; B[n2 + 2] = p.nuc[0]; B[n2 + 3] = p.nuc[1];
-        const hi = p.scale / (1 + p.y * 1.5 + p.lift); splat(p.x, p.z, 1.45, 1, 0.10 * hi * lv * glowUp, 0.36 * hi * lv * glowUp, 0.06 * hi * lv * glowUp, 0, false, 0); splat(p.x + 0.36, p.z + 0.42, 0.52, 1.25, 0.24 * hi * lv, 0.85 * hi * lv, 0.14 * hi * lv, 0, true, 1); splat(p.x + 0.16, p.z + 0.18, 0.62, 1.25, 0, 0, 0, 0.85 * hi, true, 0);
+        const hi = p.scale / (1 + p.y * 1.5 + p.lift); splat(p.x, p.z, 1.45, 1, POOL[1][0] * hi * lv * glowUp, POOL[1][1] * hi * lv * glowUp, POOL[1][2] * hi * lv * glowUp, 0, false, 0); splat(p.x + 0.36, p.z + 0.42, 0.52, 1.25, CAUSTIC[0] * hi * lv, CAUSTIC[1] * hi * lv, CAUSTIC[2] * hi * lv, 0, true, 1); splat(p.x + 0.16, p.z + 0.18, 0.62, 1.25, 0, 0, 0, 0.85 * hi, true, 0);
       }
     }
     for (let i = lights.length - 1; i >= 0; i--) { const l = lights[i]; const k = l.k * (1 - l.t / l.life) ** 2; splat(l.x, l.z, l.r, 1, l.col[0] * k, l.col[1] * k, l.col[2] * k, 0, false, 0); }
@@ -342,7 +345,7 @@ export function createStage(R, { calm = false } = {}) {
     set radius(v) { radius = v; }, set pad(v) { pad = v; }, set focusOn(i) { focus = i == null ? null : CELLS[i]; },
     view: go,
     /** Change worlds: the board and everything on it stay put. */
-    theme(id) { R.setTheme(id); dress(); },
+    theme(id) { R.setTheme(id); dress(); for (const p of [...pieces, ...loose]) if (p?.set) p.set = crystalSet(p.seed); },
     reset() { epoch++; queue.forEach((e) => { if (e.always) e.fn(); }); queue = []; fx.length = 0; rateTo = rate = 1; hold = 0; dimTo = 1; satTo = 1.08; nightTo = 0; shaftK = 1; focus = null; onCine(false); for (const p of [...pieces, ...loose]) if (p) drop(p); pieces.fill(null); loose.clear(); for (const c of cells) { c.markTo = 0; c.hotTo = 0; c.wash = 1; } },
     /** Raise a board (`on`: which cells exist) and set its pieces out; `quick` skips the show. */
     setBoard(on, owner, quick = false) {

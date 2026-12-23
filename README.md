@@ -15,7 +15,7 @@ Tap a piece and then a cell, or drag it there. Tapping an empty cell next to one
 
 *Even match* adjusts to how you play. Otherwise there are five levels, from *Very easy* to *Expert*, and two players on one screen. There are five boards and a new one every day.
 
-Two **themes**, switched from the title screen or in Settings, even mid-game: *Lake*, an underground lake at sunset, and *Synthwave*, a neon city on an endless grid. Each has its own scenery, colours and soundtrack.
+Two **themes**, switched from the title screen or in Settings, even mid-game: *Lake*, an underground lake at sunset, and *Synthwave*, a neon city on an endless grid. Each has its own scenery, soundtrack and pieces: crystal against jelly on the lake, hovering neon diamonds against liquid chrome in the city.
 
 ## How it's made
 

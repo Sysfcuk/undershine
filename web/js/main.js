@@ -20,7 +20,7 @@ const LEVELS = [
   { id: 'two', name: 'Two players', about: 'Take turns on this screen' },
 ];
 const NAMES = { bolt: 'Lightning', wave: 'Shockwave', meteor: 'Meteor fall', prism: 'Prism', spikes: 'Crystal surge', freeze: 'Deep freeze', resonate: 'Resonance', plunge: 'Undertow', vortex: 'Whirlwind', comet: 'Ricochet', geyser: 'Geyser', rockets: 'Skyrockets', crush: 'Implosion', tendril: 'Tendrils', rain: 'Slime rain', bubble: 'Bubble up' };
-const SIDE = ['Crystal', 'Jelly'], side = ['crystal', 'jelly'];
+let SIDE = themeOf(S.theme).sides, side = SIDE.map((s) => s.toLowerCase()); // what this theme calls the two sides
 const level = () => LEVELS.find((l) => l.id === S.opp) || LEVELS[0];
 const boardOf = (id, key) => id === 'daily' ? daily(key ? new Date(Math.floor(key / 1e4), Math.floor(key / 100) % 100 - 1, key % 100) : new Date()) : BOARDS.find((b) => b.id === id) || BOARDS[1];
 
@@ -48,10 +48,11 @@ const labels = $('#labels'), tags = new Map();
 function numbers() { labels.querySelectorAll('b').forEach((b) => b.remove()); tags.clear(); if (sel < 0 || !S.numbers) return; for (const t of tg) { const n = game.flips(t).length; if (n) { const b = document.createElement('b'); b.textContent = '+' + n; labels.append(b); tags.set(t, b); } } place(); }
 function place() { for (const [i, b] of tags) { const [x, y] = st.project(i, 0.12); b.style.transform = `translate(${x * innerWidth}px, ${y * innerHeight}px)`; b.classList.toggle('hot', i === aim); } }
 function float(i, text, s) { const e = document.createElement('em'), [x, y] = st.project(i, 1.1); e.textContent = text; e.style.setProperty('--c', s ? 'var(--jelly)' : 'var(--shard)'); e.style.left = `calc(${x * 100}% - 24px)`; e.style.top = y * 100 + '%'; labels.append(e); setTimeout(() => e.remove(), 1200); }
+const who = () => { const foe = LEVELS.find((l) => l.id === opp).name; [0, 1].forEach((s) => { $('#l' + s).textContent = two ? (game.turn === s && !game.over ? 'Your move' : SIDE[s]) : s === me ? 'You' : foe; }); };
 let coachT = 0; const coach = (t, ms = 0) => { clearTimeout(coachT); const c = $('#coach'); if (t) c.textContent = t; c.classList.toggle('on', !!t); if (t && ms) coachT = setTimeout(() => c.classList.remove('on'), ms); };
 function teach(what) {
   if (S.taught || two || demo) return; const turns = Math.floor(game.log.length / 2), cap = bits(game.p[me]).some((i) => game.targets(i).some((t) => game.flips(t).length));
-  if (what === 'turn') { if (turns === 0) coach(`Your move. Tap one of your ${me ? 'jellies' : 'crystals'} to pick it up.`); else if (cap && !teach.took) coach('You can reach them. Land beside enemies to turn them to your side.'); else if (turns >= 5) { S.taught = true; keep(); coach(''); } else coach(''); }
+  if (what === 'turn') { if (turns === 0) coach(`Your move. Tap one of your ${themeOf(S.theme).pieces[me]} to pick it up.`); else if (cap && !teach.took) coach('You can reach them. Land beside enemies to turn them to your side.'); else if (turns >= 5) { S.taught = true; keep(); coach(''); } else coach(''); }
   if (what === 'pick') coach(turns === 0 ? 'Gold cells are a step away: grow a new piece there. Blue cells are a leap: the whole piece moves.' : cap && !teach.took ? 'The number is how many you’ll turn.' : '');
   if (what === 'took' && !teach.took) { teach.took = true; coach('Every enemy touching your landing cell joins you.', 4200); }
 }
@@ -79,13 +80,13 @@ async function go(from, to) {
   if (!demo) save();
   const jump = o.flips.length ? setTimeout(() => {}, 0) : 0; clearTimeout(jump); st.calm = S.calm; await st.move({ ...o, plain: demo }); if (g !== gen) return;
   st.focusOn = null; if (o.flips.length && !demo) { float(to, '+' + o.flips.length, s); if (s === me && !two) teach('took'); }
-  if (!demo) say(`${SIDE[s]} ${o.step ? 'steps' : 'leaps'}${o.flips.length ? ` and turns ${o.flips.length}` : ''}. Crystal ${game.score(0)}, jelly ${game.score(1)}.`);
+  if (!demo) say(`${SIDE[s]} ${o.step ? 'steps' : 'leaps'}${o.flips.length ? ` and turns ${o.flips.length}` : ''}. ${SIDE[0]} ${game.score(0)}, ${side[1]} ${game.score(1)}.`);
   if (o.fill) { if (!demo) coach(`${SIDE[1 - s]} can’t move, so ${side[s]} takes the rest.`, 3000); await st.wait(0.5); if (g !== gen) return; await st.fill(o.fill, s); if (g !== gen) return; }
   busy = false; next();
 }
 async function next() {
   const g = gen; if (demo) return demoTurn(g); hud(); marks(); if (game.over) return finish(); save();
-  if (two || game.turn === me) { if (two) { $('#l0').textContent = game.turn ? 'Crystal' : 'Your move'; $('#l1').textContent = game.turn ? 'Your move' : 'Jelly'; } teach('turn'); return; }
+  if (two || game.turn === me) { who(); teach('turn'); return; }
   const w = $('#who' + (1 - me)); w.classList.add('busy'); const [m] = await Promise.all([think(game, skillOf()), (async () => { await st.wait(0.35); if (g === gen) st.think(1 - me); await st.wait(0.4); })()]); w.classList.remove('busy'); if (g !== gen || m.from < 0) return; await go(m.from, m.to);
 }
 const save = () => { S.save = game && !game.over && game.log.length ? { board: game.board.id, key: game.board.key, log: game.log, first: game.first, me, opp } : null; keep(); };
@@ -97,7 +98,7 @@ function begin(b, o = {}) {
   gen++; demo = false; busy = false; sel = -1; tg = []; hinted = null; kb = -1; opp = o.opp ?? S.opp; two = opp === 'two'; me = o.me ?? S.side; shown.fill(-1); game = new Game(core, b, o.first ?? me); teach.took = false;
   for (const [f, t] of o.log || []) game.play(f, t);
   st.speed = S.brisk ? 1.6 : 1; st.sound = audio; $$('#labels > *').forEach((e) => e.remove()); tags.clear(); coach(''); skip = null; body.classList.remove('cine');
-  $('#l0').textContent = two ? 'Crystal' : me ? LEVELS.find((l) => l.id === opp).name : 'You'; $('#l1').textContent = two ? 'Jelly' : me ? 'You' : LEVELS.find((l) => l.id === opp).name;
+  who();
   screen('game'); layout(); st.orbit.yaw = 0; st.orbit.el = innerHeight > innerWidth * 1.2 ? 1.0 : 0.86; st.orbit.zoom = 1; st.setBoard((i) => !!((b.cells >> BigInt(i)) & 1n), (i) => game.owner(i)); st.view('play', {}, 2.2); audio.scene('play'); hud(); canvas.focus({ preventScroll: true });
   const g = gen; busy = true; st.wait(o.log ? 0.8 : 1.25).then(() => { if (g === gen) { busy = false; next(); } });
 }
@@ -116,7 +117,7 @@ async function finish() {
 }
 function showResult(kind, w, note) {
   const [a, b] = [game.score(0), game.score(1)], d = Math.abs(a - b);
-  $('#r-title').textContent = kind === 'draw' ? 'A perfect balance' : two ? `${SIDE[w]} wins` : kind === 'win' ? (d > 20 ? `The ${neon() ? 'city' : 'lake'} is yours` : d <= 3 ? 'By a whisker' : 'You win') : (d <= 3 ? 'So close' : `${SIDE[w]} takes the ${neon() ? 'city' : 'lake'}`);
+  $('#r-title').textContent = kind === 'draw' ? 'A perfect balance' : two ? `${SIDE[w]} wins` : kind === 'win' ? (d > 20 ? `The ${themeOf(S.theme).place} is yours` : d <= 3 ? 'By a whisker' : 'You win') : (d <= 3 ? 'So close' : `${SIDE[w]} takes the ${themeOf(S.theme).place}`);
   $('#r-sub').textContent = note; $('#r-sub').hidden = !note; $('#rs0').textContent = a; $('#rs1').textContent = b; $('#r-next').textContent = two ? boardOf(S.board).name : `${LEVELS.find((l) => l.id === opp).name}, ${game.board.name}`;
   let best = 0, bi = 0, flip = 0, prev = 0; game.snaps.forEach((p, i) => { const l = Math.sign(bits(p[0]).length - bits(p[1]).length); if (l && prev && l !== prev) flip = i; if (l) prev = l; if (i) { const s = (game.first + i - 1) % 2, gain = bits(p[s]).length - bits(game.snaps[i - 1][s]).length; if (gain > best && i < game.snaps.length - 1) { best = gain; bi = i; } } });
   result = { at: -1, note: flip > 4 && w >= 0 ? `${SIDE[w]} took the lead for good on move ${flip}. Drag to replay.` : bi ? `Biggest move: ${side[(game.first + bi - 1) % 2]} on move ${bi}. Drag to replay.` : 'Drag to replay.', scrub: false }; $('#r-note').textContent = result.note; screen('result'); layout(); st.view('rest', {}, 1.3); requestAnimationFrame(graph); $('[data-do=again]').focus({ preventScroll: true });
@@ -195,21 +196,21 @@ const hexes = (list, size, f) => list.map(([q, r], i) => { const x = (q + r / 2)
 function thumb(b) { const near = b.start.map(String), away = b.start.map(([q, r]) => String([-q, -r])); return `<svg viewBox="-47 -41 94 82">${hexes(bits(b.cells).map((i) => COORDS[i]), 9.6, (q, r) => `fill="${near.includes(`${q},${r}`) ? 'var(--shard)' : away.includes(`${q},${r}`) ? 'var(--jelly)' : 'var(--tile)'}"`)}</svg>`; }
 // ---------------------------------------------------------------- themes
 function colours() {
-  const t = themeOf(S.theme); body.dataset.theme = t.id; $('meta[name=theme-color]').content = t.bar; $('#tagline').textContent = neon() ? 'Crystal against jelly, under a sun that never quite sets.' : 'Crystal against jelly, by the light of an underground lake.';
+  const t = themeOf(S.theme); body.dataset.theme = t.id; $('meta[name=theme-color]').content = t.bar; $('#tagline').textContent = t.tagline; SIDE = t.sides; side = SIDE.map((s) => s.toLowerCase()); NAMES.spikes = t.spikes; NAMES.rain = t.rain; labelsHome(); if (game && !demo) who();
   const pics = st.portraits(); for (const s of [0, 1]) for (const q of ['#pic', '#rp']) $(q + s).src = pics[s]; if (body.dataset.screen === 'result') graph();
 }
 let dressing = 0;
 /** Change worlds: down to black, swap everything, and back. A game in progress carries straight on. */
 async function dress() {
-  labelsHome(); const n = ++dressing; st.fade(0); await new Promise((ok) => setTimeout(ok, 480)); if (n !== dressing) return;
+  $('#p-theme').textContent = themeOf(S.theme).name; const n = ++dressing; st.fade(0); await new Promise((ok) => setTimeout(ok, 480)); if (n !== dressing) return;
   st.theme(S.theme); colours(); audio.theme(S.theme); frames = slow = 0; settle = 60; st.fade(1); say(`${themeOf(S.theme).name} theme.`);
 }
-function labelsHome() { $('#p-theme').textContent = themeOf(S.theme).name; $('#p-opp').textContent = level().name; $('#p-board').textContent = boardOf(S.board).name; $('#p-side').textContent = S.opp === 'two' ? 'Both' : SIDE[S.side]; $('[data-do=side]').disabled = S.opp === 'two'; $('#playing').textContent = S.opp === 'two' ? 'Two players, one screen' : `against ${S.side ? 'crystal' : 'jelly'}, ${level().name.toLowerCase()}`; $('#continue').hidden = !S.save; }
+function labelsHome() { $('#p-theme').textContent = themeOf(S.theme).name; $('#p-opp').textContent = level().name; $('#p-board').textContent = boardOf(S.board).name; $('#p-side').textContent = S.opp === 'two' ? 'Both' : SIDE[S.side]; $('[data-do=side]').disabled = S.opp === 'two'; $('#playing').textContent = S.opp === 'two' ? 'Two players, one screen' : `against ${side[1 - S.side]}, ${level().name.toLowerCase()}`; $('#continue').hidden = !S.save; }
 function fillPanels() {
   $('#opps').innerHTML = LEVELS.map((l) => { const r = S.record[l.id]; return `<button class="opt" data-opp="${l.id}" aria-pressed="${S.opp === l.id}"><span><b>${l.name}</b><small>${l.about}</small></span><i>${r ? `${r.w} won, ${r.l} lost` : ''}</i></button>`; }).join('');
   $('#maps').innerHTML = [boardOf('daily'), ...BOARDS].map((b) => `<button class="map" data-board="${b.id}" aria-pressed="${S.board === b.id}">${thumb(b)}<b>${b.name}</b><small>${b.about}</small></button>`).join('');
   $$('[data-set]').forEach((el) => { if (el.type === 'checkbox') el.checked = S[el.dataset.set]; else el.value = S[el.dataset.set]; });
-  const gem = (x, o = 1) => `<path d="M${x} 9l7 8v15l-7 6-7-6V17z" style="fill:var(--shard);stroke:none;opacity:${o}"/>`, blob = (x, y) => `<ellipse cx="${x}" cy="${y}" rx="10" ry="9.5" fill="var(--jelly)"/>`, cell = (x, y, f = '#223a4c') => hexes([[0, 0]], 30, () => `fill="${f}" transform="translate(${x} ${y})"`), arrow = (a, b, y = 6) => `<path d="M${a} ${y + 6}Q${(a + b) / 2} ${y - 9} ${b} ${y + 5}m-6 -5l6 5l-7 3" style="stroke:#ffc27a;stroke-width:2"/>`;
+  const gem = (x, o = 1) => `<path d="M${x} ${neon() ? '7l9 19-9 13-9-13z' : '9l7 8v15l-7 6-7-6V17z'}" style="fill:var(--shard);stroke:none;opacity:${o}"/>`, blob = (x, y) => `<ellipse cx="${x}" cy="${y}" rx="10" ry="9.5" fill="var(--jelly)"/>`, cell = (x, y, f = '#223a4c') => hexes([[0, 0]], 30, () => `fill="${f}" transform="translate(${x} ${y})"`), arrow = (a, b, y = 6) => `<path d="M${a} ${y + 6}Q${(a + b) / 2} ${y - 9} ${b} ${y + 5}m-6 -5l6 5l-7 3" style="stroke:#ffc27a;stroke-width:2"/>`;
   $('#r1').innerHTML = [30, 60, 90].map((x) => cell(x, 30, x === 60 ? '#5d4a35' : undefined)).join('') + gem(30) + gem(60, 0.6) + arrow(33, 58, 2); $('#r2').innerHTML = [30, 60, 90].map((x) => cell(x, 30, x === 90 ? '#28506a' : undefined)).join('') + gem(30, 0.25) + gem(90) + arrow(33, 87, 4);
   $('#r3').innerHTML = [30, 60, 90].map((x) => cell(x, 30)).join('') + blob(30, 29) + gem(60) + blob(90, 29) + `<path d="M48 30h-6M72 30h6" style="stroke:#ffc27a;stroke-width:2.5"/>`;
 }

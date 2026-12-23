@@ -209,6 +209,7 @@ void main(){
 // ---------------------------------------------------------------- crystals
 // Each is a convex solid of 13 planes: six sides, six terminations, one base. The fragment shader
 // traces the ray through the actual solid, facet to facet, so what you see inside is real.
+export const WAIST = 0.40; // how far up a neon diamond is widest
 export const CRYSTAL_VS = `${HEAD}${COMMON}
 layout(location=0) in vec3 aP; layout(location=1) in float aF;
 layout(location=4) in vec4 iA; layout(location=5) in vec4 iB; layout(location=6) in vec4 iC; layout(location=7) in vec4 iD;
@@ -216,7 +217,11 @@ layout(location=4) in vec4 iA; layout(location=5) in vec4 iB; layout(location=6)
 out vec3 wp; out vec3 lp; flat out int face; flat out vec4 Q; flat out vec4 C; flat out vec4 D; flat out vec4 A;
 vec3 rot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main(){
+#ifdef NEON
+  lp = vec3(aP.x, aP.y * iD.x, aP.z);
+#else
   lp = aP; if (aP.y > 1.) lp.y += iD.x - 4.;
+#endif
   face = int(aF + .5); Q = iB; C = iC; D = iD; A = iA;
   if (iD.y < 0.) A.y += sink(iA.xz, iD.w) - iD.w; // (scenery)
   wp = A.xyz + rot(iB, lp * iA.w); gl_Position = uVP * vec4(wp, 1.);
@@ -227,6 +232,31 @@ in vec3 wp; in vec3 lp; flat in int face; flat in vec4 Q; flat in vec4 C; flat i
 uniform int uBounces;
 vec3 rot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec3 unrot(vec4 q, vec3 v){ return rot(vec4(-q.xyz, q.w), v); }
+#ifdef NEON
+// Neon diamonds: dark glass with light tubes along the edges and a spark inside. The ray is followed
+// through to the far side, so the back edges show and shift against the front ones as it turns.
+vec4 plane(int i){
+  float s = float(i & 3) * 1.5707963 + .7853982, H = D.x, w = H * ${WAIST.toFixed(2)}; vec2 d = vec2(cos(s), sin(s)); const float a = .70710678;
+  return i < 4 ? vec4(d.x * (H - w), a, d.y * (H - w), a * H) / length(vec2(H - w, a)) : vec4(d.x * w, -a, d.y * w, 0.) / length(vec2(w, a));
+}
+float edgeAt(vec3 p, vec3 n, int skip){ float e = 9.; for (int i = 0; i < 8; i++) if (i != skip) { vec4 q = plane(i); e = min(e, (q.w - dot(q.xyz, p)) / max(length(cross(q.xyz, n)), .15)); } return e; }
+vec3 hue(float y){ vec3 low = C.g > .42 ? vec3(1.,.08,.55) : C.r > .8 ? vec3(1.,.42,.06) : vec3(1.,.10,.75); return mix(low, C.rgb, smoothstep(.12, .72, y / D.x)); } // each fades like a sunset
+void main(){
+  if (uClip > .5 && wp.y < WATER) discard;
+  vec3 V = normalize(uCam - wp), nl = plane(face).xyz, N = rot(Q, nl), R = reflect(-V, N); float F = .05 + .95 * pow(1. - sat(dot(N, V)), 5.), y = lp.y; vec3 h = hue(y);
+  vec3 rd = unrot(Q, -V), ro = lp - nl * 1e-3; float t = 99.; int hit = 0; vec3 bn = vec3(0.,1.,0.);
+  for (int i = 0; i < 8; i++) { vec4 q = plane(i); float dn = dot(q.xyz, rd); if (dn > 1e-4) { float k = (q.w - dot(q.xyz, ro)) / dn; if (k < t) { t = k; hit = i; bn = q.xyz; } } }
+  vec3 ex = ro + rd * max(t, 0.); vec4 bl = boardLight((A.xyz + rot(Q, ex * A.w)).xz);
+  vec3 c = h * h * (.16 + .16 * sat(t)) + vec3(.012,.006,.03) + h * bl.rgb * .22;
+  float sl = fract(y * 3.6 - uTime * .12), sw = fwidth(y) * 3.6 + .02, lowr = smoothstep(.62, .10, y / D.x); c += h * h * .55 * lowr * smoothstep(.45 - sw, .45 + sw, sl) * smoothstep(1., 1. - sw * 2., sl); // slats, like the sun's
+  float be = edgeAt(ex, bn, hit); c += hue(ex.y) * smoothstep(.13, .02, be) * .45;
+  vec3 ctr = vec3(0., D.x * .44, 0.) - ro; float dc = length(ctr - rd * dot(ctr, rd)); c += (h * h * 1.1 + .05) * exp(-dc * dc * 16.) * (.60 + .35 * uBeat + C.w);
+  c += env(R, .5) * (F * .6 + .035); vec3 Hv = normalize(V + SUN); c += SUNC * pow(sat(dot(N, Hv)), 180.) * 1.5;
+  float e = edgeAt(lp, nl, face), w = fwidth(e); float tube = smoothstep(.085 + w, .045 - w * .3, e); c = mix(c, (h * h * 2.3 + h * .25 + .04) * (.92 + .28 * uBeat + C.w * .5), tube);
+  c += h * h * C.w * .5 + h * flash(wp, N) * .7;
+  o = vec4(fog(c * uDim, wp), 1.);
+}
+#else
 const vec2 SD[6] = vec2[6](vec2(1.,0.), vec2(.5,.8660254), vec2(-.5,.8660254), vec2(-1.,0.), vec2(-.5,-.8660254), vec2(.5,-.8660254));
 const float TIP[6] = float[6](${TIPS.map((t) => t.toFixed(2)).join(',')});
 const float NY = .56, NX = .8285;
@@ -292,12 +322,11 @@ void main(){
   // facet edges are never perfectly sharp: they catch light along their length
   float e = edgeAt(lp, nl, face);
   float w = fwidth(e) + .012; c += (C.rgb * .6 + .4) * (.12 + .5 * back) * smoothstep(w * 2., 0., e) * .6;
-#ifdef NEON
-  c += C.rgb * (.85 + .25 * uBeat) * smoothstep(w * 2.2, 0., e); c += C.rgb * C.rgb * .10;
-#endif
   c *= mix(.42, 1., smoothstep(-.02, .22, gnd));
   o = vec4(fog(c * uDim, wp), 1.);
-}`;
+}
+#endif
+`;
 
 // ---------------------------------------------------------------- jelly
 // One surface for the whole colony: every blob is blended with its neighbours, so a territory of
@@ -344,6 +373,24 @@ void main(){
   vec3 N = normalAt(p), V = -rd; float ndv = sat(dot(N, V));
   vec4 a = BA[0], b = BB[0], q = BC[0]; vec4 bl = boardLight(p.xz); float gy = a.y;
   vec3 tintc = q.rgb;
+#ifdef NEON
+  // liquid chrome: the same body, but a mirror. It reflects a painted sky, the board and the lights
+  vec3 R = reflect(rd, N); float F = pow(1. - ndv, 5.), toward = pow(sat(dot(normalize(R.xz + 1e-4), vec2(-.3872,-.9220))), 2.), u = sat(R.y);
+  float lean = dot(R, vec3(-.36,.10,-.86)); // from the night side to the sunset, straight across the dome (rings would look like an eye)
+  vec3 hi = mix(vec3(.035,.05,.24), vec3(.22,.40,.98), smoothstep(-.80, -.15, lean)); hi = mix(hi, vec3(.80,.78,1.22), smoothstep(-.04, .40, lean)); hi = mix(hi, vec3(1.45,.42,.85), smoothstep(.36, .85, lean));
+  hi = mix(hi, vec3(1.0,.95,1.5), smoothstep(.16, .0, u) * .6);
+  hi += mix(vec3(1.9,.35,.75), vec3(2.2,1.1,.25), smoothstep(.02, .3, u)) * toward * smoothstep(.70, .0, u) * 1.1;
+  // the skyline, bent around it: towers of broken height with a few windows alight
+  float ta = atan(R.x, -R.z) * 5.5, tk = floor(ta), tf = fract(ta), th = (.10 + .42 * fract(sin(tk * 91.345) * 47453.5)) * (1. - toward), aw = .03 + fwidth(u); float tower = smoothstep(th + aw, th - aw, u) * smoothstep(0., .10, tf) * smoothstep(1., .90, tf);
+  vec2 wg = vec2(tf * 4., u * 26.); float wn = step(.66, fract(sin(dot(floor(wg) + tk, vec2(12.99,78.23))) * 43758.5)) * smoothstep(.2,.35,fract(wg.x)) * smoothstep(.85,.7,fract(wg.x));
+  hi = mix(hi, vec3(.035,.018,.085) + mix(vec3(1.2,.25,.8), vec3(.2,.9,1.3), fract(tk * .37)) * wn * .45, tower * .88);
+  float far = min((p.y - gy) / max(-R.y, .02), 6.); vec4 under = boardLight(p.xz + R.xz * far); float hexy = smoothstep(.10, .0, abs(fract(length(R.xz) / max(-R.y, .05) * .9) - .5));
+  vec3 lo = vec3(.018,.010,.05) + under.rgb * .75 + vec3(.55,.05,.45) * hexy * smoothstep(-.75, -.1, R.y) * .5; lo = mix(vec3(.42,.05,.40), lo, smoothstep(-.02, -.30, R.y));
+  vec3 c = mix(lo, hi, smoothstep(-.03, .03, R.y)); c = mix(c, env(R, 2.5), .10);
+  c *= mix(vec3(.74,.90,1.04), vec3(1.), F); c *= .35 + .65 * q.b; c = mix(c, vec3(.62,.86,1.05) * (.35 + .6 * sat(N.y)), .7 * smoothstep(.58, .72, q.r)); // (frost)
+  c += vec3(.04,.62,1.15) * pow(1. - ndv, 2.6) * (.65 + .30 * uBeat); c += flash(p, N) * .8;
+  vec3 H = normalize(V + SUN); c += SUNC * (pow(sat(dot(N, H)), 400.) * 7. + pow(sat(dot(N, H)), 40.) * .12);
+#else
   // into the jelly
   vec3 r = refract(rd, N, 1. / 1.36); vec3 ctr = a.xyz + vec3(b.x * a.w, a.w * .56 * b.z, b.y * a.w);
   float chord = max(2. * dot(ctr - p, r), .06) ; chord = min(chord, r.y < -.02 ? (p.y - gy) / -r.y : 9.); chord = clamp(chord, .03, 1.1);
@@ -361,12 +408,7 @@ void main(){
   // the nucleus: it drifts towards whatever the colony is paying attention to
   vec3 nu = a.xyz + vec3(n2.z, a.w * (.62 + .08 * sin(uTime * 1.7 + float(id))) * b.z, n2.w) + vec3(b.x, 0., b.y) * a.w * .8;
   float s = max(dot(nu - p, r), 0.); float dn = length(p + r * s - nu) / (a.w * .30); float nuc = smoothstep(1., .55, dn) ;
-#ifdef NEON
-  const vec3 NUC = vec3(1.25,.30,1.05);
-#else
-  const vec3 NUC = vec3(1.,.93,.42);
-#endif
-  c = mix(c, NUC * (.62 + .9 * q.w * 0. + 1.0 * sat(1. - dn * 1.1)) , nuc * .80 * exp(-s * 1.2)); c *= 1. - .30 * smoothstep(1.55, 1., dn) * (1. - nuc);
+  c = mix(c, vec3(1.,.93,.42) * (.62 + .9 * q.w * 0. + 1.0 * sat(1. - dn * 1.1)) , nuc * .80 * exp(-s * 1.2)); c *= 1. - .30 * smoothstep(1.55, 1., dn) * (1. - nuc);
   // a few bubbles, rising
   for (int i = 0; i < 4; i++) { float h = fract(sin(float(id * 7 + i) * 12.9898) * 43758.5453), g = fract(h * 17.3); float yy = fract(uTime * (.05 + .06 * g) + h);
     vec3 bp = a.xyz + vec3(cos(h * 40.) * .22, .08 + yy * .52 * b.z, sin(h * 40.) * .22) * (a.w / .43); float sb = max(dot(bp - p, r), 0.), rb = .016 + .022 * g, db = length(p + r * sb - bp) / rb;
@@ -376,8 +418,6 @@ void main(){
   c = mix(c, env(R, 1.2) * occ, F * .85) + env(R, .4) * .035 * occ;
   vec3 H = normalize(V + SUN); c += SUNC * (pow(sat(dot(N, H)), 300.) * 5. + pow(sat(dot(N, H)), 30.) * .10);
   c += tintc * vec3(1.1,1.,.6) * pow(1. - ndv, 2.6) * .42 * (.35 + wrap);
-#ifdef NEON
-  c += tintc * pow(1. - ndv, 3.) * (.75 + .3 * uBeat);
 #endif
   c *= mix(.45, 1., smoothstep(0., .16, p.y - gy));
   c += tintc * a.w * max(b.w, 0.) * .25;
@@ -399,7 +439,7 @@ void main(){
   vec2 rs = vec2(0.); float lift = 0.;
   for (int i = 0; i < 8; i++) { vec4 r = uRipples[i]; if (r.w <= 0.) continue; vec2 d = x - r.xy; float L = length(d) + .001, f = L - r.z * 2.6, e = exp(-f * f * 2.2) * r.w * exp(-r.z * .9); rs += d / L * cos(f * 7.) * e; lift += e; }
   vec3 Nf = normalize(vec3(-rs.x * .09, 1., -rs.y * .09)); float Fr = .06 + .94 * pow(1. - sat(dot(Nf, V)), 4.);
-  vec3 Rf = reflect(-V, Nf), rf = env(vec3(Rf.x, abs(Rf.y) + .02, Rf.z), 3.) * .5;
+  vec3 Rf = reflect(-V, Nf), rf = sky(vec3(Rf.x, abs(Rf.y) + .02, Rf.z));
   if (uMirrorOn > .5) { vec2 muv = gl_FragCoord.xy / uRes + Nf.xz * vec2(.45, .75); rf = texture(uMirror, clamp(muv, .002, .998)).rgb / max(uDim, .05); }
   const vec2 M = vec2(-.3872,-.9220); vec2 q = vec2(dot(x, vec2(-M.y, M.x)), dot(x, M)) + rs * .16; q.y += uScroll; q /= 1.4;
   vec2 dq = fwidth(q), gd = abs(fract(q) - .5); gd = .5 - gd; float rr = length(x);
@@ -493,6 +533,9 @@ export const DROP_FS = `${HEAD}${COMMON}
 in vec2 q; in vec3 wp; flat in vec4 col; flat in vec3 X; flat in vec3 Y; flat in vec3 Z; out vec4 o;
 void main(){ float r = dot(q, q); if (r > 1.) discard; float z = sqrt(1. - r); vec3 N = X * q.x + Y * q.y + Z * z, R = reflect(-Z, N);
   vec3 c = col.rgb * (SUNC * (.12 + .35 * pow(sat(dot(-Z, SUN) * .5 + .5), 2.) + .3 * sat(-dot(N, SUN) * .5 + .3)) + env(N, 5.));
+#ifdef NEON
+  c = env(R, 1.) * col.rgb * .7 + col.rgb * vec3(.10,.22,.38) + vec3(.04,.5,.9) * pow(1. - z, 2.);
+#endif
   c += env(R, 1.) * (.04 + .8 * pow(1. - z, 4.)) + SUNC * pow(sat(dot(N, normalize(Z + SUN))), 120.) * 3.; o = vec4(fog(c * uDim, wp), smoothstep(1., .8, r)); }`;
 
 // ---------------------------------------------------------------- finishing
