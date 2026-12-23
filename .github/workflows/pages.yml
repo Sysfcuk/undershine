@@ -18,6 +18,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: ${{ !github.event.repository.private }} # Pages needs a public repository
     runs-on: ubuntu-latest
     environment:
       name: github-pages
