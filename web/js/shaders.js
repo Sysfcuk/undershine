@@ -1,16 +1,17 @@
-// Every shader in the game. They draw the lake, unless NEON (synthwave) or PAPER (inkfold) is defined.
+// The shaders. They draw the lake, unless NEON (synthwave), PAPER (inkfold) or COSMOS (ringfall) is defined;
+// ringfall.js replaces some of them altogether.
 // Units: one board cell is 1 across; y = 0 is the top of the board.
 
-const HEAD = `#version 300 es
+export const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; precision highp samplerCube;
 `;
 export const WATER_Y = -0.62;
 
 // Shared by every surface: the light in the cave.
-const COMMON = `
+export const COMMON = `
 uniform mat4 uVP; uniform vec3 uCam; uniform float uTime; uniform float uClip;
 uniform samplerCube uEnv; uniform sampler2D uLight; uniform sampler2D uNoise;
-uniform vec3 uFlash; uniform vec3 uFlashAt; uniform float uDim; uniform vec3 uEye; uniform float uNight; uniform float uBeat, uScroll;
+uniform vec3 uFlash; uniform vec3 uFlashAt; uniform float uDim; uniform vec3 uEye; uniform float uNight; uniform float uBeat, uScroll, uHole, uFeed;
 const vec3 SUN = vec3(-0.4862, 0.6564, -0.5767);     // low through the cave mouth: everything is lit from behind
 #ifdef NEON
 const vec3 DAY = vec3(3.0, 1.55, 2.5);
@@ -19,6 +20,9 @@ const vec3 DAY = vec3(3.0, 1.55, 2.5);
 const vec3 DAY = vec3(1.12, 1.00, .82);
 #define SUNC (DAY * mix(vec3(1.), vec3(.17,.23,.46), uNight))
 #define AMB (vec3(.36,.41,.48) * mix(vec3(1.), vec3(.16,.21,.44), uNight))
+#elif defined(COSMOS)
+const vec3 DAY = vec3(1.25, 1.42, 1.85);
+#define SUNC (DAY * mix(1., .30, uNight))
 #else
 const vec3 DAY = vec3(3.5, 2.55, 1.65);
 #define SUNC (DAY * mix(vec3(1.), vec3(.16,.27,.52), uNight))
@@ -31,7 +35,21 @@ vec4 boardLight(vec2 xz){ return texture(uLight, xz / 15. + .5); }
 #ifdef PAPER
 vec3 fibre(vec3 c, vec2 p){ return c * (.90 + .20 * texture(uNoise, p * .55).a) * (.95 + .10 * texture(uNoise, p * .13).r); } // the tooth of the paper
 #endif
+#ifdef COSMOS
+// points of light, worked out from the direction itself: bent light smears them into arcs, as it should
+vec3 stars(vec3 d){
+  vec3 a = abs(d); vec2 p = a.x > a.y && a.x > a.z ? d.yz / a.x + 3. : a.y > a.z ? d.xz / a.y + 9. : d.xy / a.z + 17.; vec3 c = vec3(0.);
+  for (int i = 0; i < 2; i++) { float n = i == 0 ? 17. : 52.; vec2 g = p * n, k = floor(g), f = g - k - .5; vec4 h = fract(sin(vec4(dot(k, vec2(127.1,311.7)), dot(k, vec2(269.5,183.3)), dot(k, vec2(419.2,371.9)), dot(k, vec2(71.7,211.3)))) * 43758.5453);
+    float s = length(f - (h.xy - .5) * .7) / n * 560., m = pow(h.z, i == 0 ? 5. : 7.) * (i == 0 ? 3.2 : 1.5); c += mix(vec3(1.,.62,.38), vec3(.62,.78,1.), h.w) * m * exp(-s * s * 1.6) * (.8 + .2 * sin(uTime * (1. + 3. * h.x) + h.y * 40.)); }
+  return c;
+}
+// the glow of the disc, felt by everything round it
+vec3 holeLight(vec3 p, vec3 n){ vec3 v = vec3(0., .34 + uHole * .5, 0.) - p; float d2 = dot(v, v); return vec3(1.0,.52,.22) * (3.4 + 7. * uFeed) * (.94 + .12 * uBeat) * sat(dot(n, v) / sqrt(d2) * .86 + .14) / (.7 + d2 * .42); }
+#endif
 vec3 sky(vec3 d){
+#ifdef COSMOS
+  return env(d, 0.) + stars(d);
+#endif
 #ifdef PAPER
   { float y = abs(d.y); vec3 g = mix(vec3(.93,.70,.46), vec3(.80,.74,.60), smoothstep(0., .10, y)); g = mix(g, vec3(.38,.60,.66), smoothstep(.06, .42, y)); g = mix(g, vec3(.17,.38,.52), smoothstep(.36, .9, y));
   return g * mix(vec3(1.), vec3(.085,.12,.30), uNight); }
@@ -50,6 +68,9 @@ vec3 sky(vec3 d){
   return c;
 }
 vec3 fog(vec3 c, vec3 p){
+#ifdef COSMOS
+  return c * smoothstep(uHole * 1.05, uHole * 3., length(p)); // nothing to blur the distance here; but light climbing out of the hole goes dim
+#endif
   vec3 v = p - uCam; float L = length(v); v /= L;
   float r = length(p.xz);
 #ifdef NEON
@@ -478,6 +499,19 @@ void main(){
   vec3 c = mix(vec3(.005,.007,.030), vec3(.035,.060,.33), thin) * (.45 + .55 * q.b / .42) + vec3(.02,.05,.30) * SUNC * pow(sat(dot(rd, SUN) * .5 + .5), 3.) * .5;
   c = mix(c, vec3(.55,.68,.82), .75 * smoothstep(.14, .70, q.r)); vec3 room = mix(vec3(1.), vec3(.20,.26,.5), uNight);
   c += env(R, .6) * room * F * 1.1 + env(R, 0.) * room * .035; c += vec3(.4,.5,1.) * flash(p, N) * .25; c += vec3(.02,.04,.22) * smoothstep(.75, 1., texture(uNoise, p.xz * .7 + uTime * .02).r + thin * .4) * .6;
+#elif defined(COSMOS)
+  // a pocket of bent space: black at heart, a ring of trapped light, the stars wrapped round its rim, and a galaxy inside
+  float x = 1. - ndv, frost = smoothstep(.45, .70, q.r); vec3 way = normalize(rd - 1.5 * N * dot(N, rd) * (.55 + .45 * x));
+  vec3 c = (env(way, 1.) * 5. + stars(way) * 1.6) * smoothstep(.12, .62, x) + vec3(.012,.010,.050);
+  float az = atan(N.x, N.z), id_ = float(id), hue = az * .32 + p.y * .9 + uTime * .05 + id_ * .13; vec3 film = .5 + .5 * cos(6.2832 * (hue + vec3(.0, .30, .62)));
+  float r1 = exp(-pow((ndv - .30) / .085, 2.)), r2 = exp(-pow((ndv - .52) / .040, 2.)); vec3 ion = mix(vec3(.24,.28,1.9), vec3(1.1,.28,1.7), film.r) + vec3(.0,.75,.55) * film.g * film.g; ion *= .30 + .85 * q.b; ion = mix(ion, vec3(.9,1.2,1.5), frost);
+  c += ion * (r1 * 1.05 + r2 * .30) * (1. + .30 * uBeat) + ion * pow(x, 4.) * .55;
+  vec3 r = refract(rd, N, 1. / 1.22), nu = a.xyz + vec3(n2.z, a.w * .60 * b.z, n2.w) + vec3(b.x, 0., b.y) * a.w * .8;
+  vec3 gn = normalize(vec3(.42 * sin(id_ * 2.4), 1., .42 * cos(id_ * 3.7))), gx = normalize(cross(gn, vec3(0.,0.,1.))), gz = cross(gx, gn); float gt = dot(nu - p, gn) / min(dot(r, gn), -.05); vec3 gp = p + r * max(gt, 0.) - nu; vec2 g2 = vec2(dot(gp, gx), dot(gp, gz)) / (a.w * .72); float gr = length(g2);
+  float spin = id_ * 1.7 - uTime * .35, arms = pow(.5 + .5 * cos(2. * atan(g2.y, g2.x) + 5.2 * log(gr + .06) - spin * 2.), 2.2), specks = pow(texture(uNoise, mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * g2 * .55).a, 3.) * 3.2;
+  vec3 gc = mix(vec3(.18,.80,1.5), vec3(1.2,.40,1.5), .5 + .5 * sin(id_ * 2.1)); vec3 galaxy = vec3(1.5,1.25,.95) * exp(-gr * gr * 38.) * 1.5 + gc * arms * exp(-gr * 2.5) * smoothstep(1., .45, gr) * (.35 + specks) * 1.5; c += galaxy * smoothstep(.70, .35, x) * (1. - frost) * (.35 + .65 * q.b) * step(gt, 3.);
+  vec3 R = reflect(rd, N), Hv = normalize(V + SUN); c += SUNC * pow(sat(dot(N, Hv)), 260.) * 2.6 + vec3(1.,.5,.2) * pow(sat(dot(N, normalize(V + normalize(vec3(0.,.4,0.) - p)))), 60.) * (.5 + uFeed) + ion * flash(p, N) * .35;
+  c += bl.rgb * .10 * smoothstep(.35, .0, p.y - gy); c = mix(c, vec3(.55,.80,1.05) * (.25 + .6 * sat(N.y)), frost * .6);
 #else
   // into the jelly
   vec3 r = refract(rd, N, 1. / 1.36); vec3 ctr = a.xyz + vec3(b.x * a.w, a.w * .56 * b.z, b.y * a.w);
@@ -625,13 +659,14 @@ void main(){
 export const GLOW_VS = `${HEAD}${COMMON}
 layout(location=0) in vec2 aQ; layout(location=4) in vec4 iA; layout(location=5) in vec4 iB; layout(location=6) in vec4 iC;
 // a capsule from A to B: iA: a, width · iB: b, softness · iC: colour, kind
-out vec2 q; flat out vec4 col; flat out float asp; flat out float soft;
+out vec2 q; flat out vec4 col; flat out float asp; flat out float soft; uniform float uLate;
 void main(){
+  if ((iC.w > 7.) != (uLate > .5)) { gl_Position = vec4(2., 2., 2., 1.); return; } // (the hole bends most light; its jets are drawn afterwards, straight)
   vec3 a = iA.xyz, b = iB.xyz, m = (a + b) * .5, ax = b - a; float L = length(ax); vec3 V = normalize(uCam - m);
   vec3 u = L > 1e-4 ? ax / L : normalize(cross(vec3(0,1,0), V)); vec3 s = cross(u, V); float sl = length(s);
   if (sl < .05) { u = normalize(cross(vec3(0,1,0), V)); s = cross(V, u); L = 0.; } else s /= sl;
   if (L < 1e-4) s = normalize(cross(V, u));
-  float w = iA.w; q = vec2(aQ.x * (L * .5 + w), aQ.y * w) / w; asp = L * .5 / w; col = iC; soft = iB.w;
+  float w = iA.w; q = vec2(aQ.x * (L * .5 + w), aQ.y * w) / w; asp = L * .5 / w; col = vec4(iC.rgb, mod(iC.w, 8.)); soft = iB.w;
   gl_Position = uVP * vec4(m + u * aQ.x * (L * .5 + w) + s * aQ.y * w, 1.);
 }`;
 export const GLOW_FS = `${HEAD}
@@ -642,6 +677,10 @@ void main(){
     float mx = max(col.r, max(col.g, col.b)), rad = .56 * sqrt(clamp(mx * 1.1, 0., 1.)), dd = length(vec2(max(abs(q.x) - asp, 0.), q.y)), aw = fwidth(dd) + .01; vec3 k = col.rgb / max(mx, 1.); k = clamp(mix(vec3(dot(k, vec3(.3,.6,.1))), k, 1.25), 0., 1.); if (min(k.r, min(k.g, k.b)) > .55) k = vec3(.98,.72,.16);
     float cv = smoothstep(rad + aw, rad - aw, dd) * step(.03, mx); o = vec4(k * .92 * cv, cv); return; }
 #endif
+  if (col.w > 2.5) { // a star's corona: rays that lengthen and shrink (soft carries the seed and the time)
+    float r = length(q), a = atan(q.y, q.x), t = soft; if (r > 1.) discard; float n = sin(a * 3. + t) * .35 + sin(a * 7. - t * 1.7) * .28 + sin(a * 13. + t * 2.3) * .20 + sin(a * 23. - t * 1.1) * .17, x = max(r - .46, 0.) / .54;
+    float g = exp(-x * (5.6 - 2.8 * n)) * (1. - x) * smoothstep(.36, .50, r); 
+    o = vec4(col.rgb * mix(vec3(1.), col.rgb, .5) * g * 1.7, 0.); return; }
   if (col.w > 1.5) { // a shaft of light: soft across, fading along
     float x = q.x / (asp + 1.); o = vec4(col.rgb * pow(1. - min(abs(q.y), 1.), 1.7) * smoothstep(-1., -.2, x) * smoothstep(1., .3, x), 0.); return; }
   float d = length(vec2(max(abs(q.x) - asp, 0.), q.y));
@@ -689,6 +728,9 @@ void main(){
   vec2 c = uv - .5; float r2 = dot(c, c);
   vec3 col = uSmooth > .5 ? edges(uv) : texture(uTex, uv).rgb;
   float z = lin(texture(uDepth, uv).r), coc = clamp((abs(z - uFocus) / z - .02) * uBlur, 0., 1.);
+#ifdef COSMOS
+  if (texture(uDepth, uv).r > .99995) coc = 0.; // stars stay sharp
+#endif
   col = mix(col, texture(uSoft, uv).rgb, smoothstep(.0, .35, coc)); col = mix(col, texture(uSofter, uv).rgb, smoothstep(.35, 1., coc));
   if (uSmooth < .5) { vec2 ca = c * r2 * .012; col.r = mix(col.r, texture(uTex, uv - ca).r, 1. - coc); col.b = mix(col.b, texture(uTex, uv + ca).b, 1. - coc); }
   col = mix(col, texture(uBloom, uv).rgb, uBloomAmt);

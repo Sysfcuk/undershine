@@ -23,6 +23,7 @@
   <div class="tug" aria-hidden="true"><i id="t0"></i><i id="t1"></i></div>
   <div class="who right" id="who1"><div><strong id="n1">3</strong><small id="l1">Jelly</small></div><img alt="" id="pic1"></div>
 </header>
+<div id="dial" hidden><b aria-hidden="true"><i></i><i></i><i></i></b><span></span></div>
 <p id="coach" role="status"></p>
 <nav id="tools">
   <button data-do="undo" aria-label="Take back"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2" transform="translate(0 -2)"/></svg><span>Undo</span></button>
@@ -52,6 +53,8 @@
     <li><svg viewBox="0 0 120 54" id="r1"></svg><div><b>Step one cell and grow.</b> Your piece stays put and a new one appears beside it.</div></li>
     <li><svg viewBox="0 0 120 54" id="r2"></svg><div><b>Leap two cells to reach further.</b> The whole piece moves, leaving a gap behind.</div></li>
     <li><svg viewBox="0 0 120 54" id="r3"></svg><div><b>Land beside enemies to turn them.</b> Every one that touches your landing cell joins you.</div></li>
+    <li class="orbit-rule" hidden><svg viewBox="-43 -43 86 86" id="r4"></svg><div><b>After every third move, the rings turn.</b> Each goes round by one place and carries its pieces along. Tiles that share an edge are neighbours.</div></li>
+    <li class="orbit-rule" hidden><svg viewBox="-43 -43 86 86" id="r5"></svg><div><b>Inner rings can fall.</b> On some boards the black hole swallows the innermost ring, with everything on it. You'll see it glow red first.</div></li>
   </ol>
   <p>When nobody can move, whoever holds more of the board wins. If one side gets stuck, the other takes every empty cell.</p>
   <p class="tip">Tap a piece and then a cell, or drag it there. Tapping an empty cell next to one of your pieces grows into it. Drag anywhere else to turn the board.</p>

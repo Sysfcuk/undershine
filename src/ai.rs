@@ -40,35 +40,76 @@ impl Style {
 pub struct Taste { pub open: i32, pub safe: i32, pub tempo: i32 }
 pub const TASTE: Taste = Taste { open: 6, safe: 12, tempo: 31 };
 
-struct Search { taste: Taste, board: u64, tt: Vec<Entry>, nodes: u64, limit: u64, out: bool }
+/// The board `ply` moves from now. Boards that don't move are the same at every ply.
+#[derive(Clone, Copy)]
+struct When { board: u64, turns: bool, gone: u64, doom: [(u64, i32); 2] }
+const AHEAD: usize = 64;
+
+struct Search { taste: Taste, when: Vec<When>, spun: Vec<[u64; 256]>, moving: bool, clock: u32, tt: Vec<Entry>, nodes: u64, limit: u64, out: bool }
 
 struct List { m: [(i32, Move); 400], n: usize }
 
 impl Search {
-    fn new(board: u64, limit: u64, taste: Taste) -> Search { Search { taste, board, tt: vec![EMPTY; 1 << TT_BITS], nodes: 0, limit, out: false } }
+    fn new(mut board: u64, limit: u64, taste: Taste, orbit: Orbit, clock: u32) -> Search {
+        let moving = !orbit.still();
+        let when = (0..AHEAD as u32).map(|d| {
+            let n = (clock + d) / EVERY; // turnings so far
+            // a piece is worth less the sooner the ground goes from under it
+            let mut doom = [(0u64, 0i32); 2]; let mut k = 0;
+            for r in 1..RINGS { let f = orbit.falls[r] as u32; if f > n && k < 2 { let v = [90, 66, 42, 22, 9][(f - n - 1).min(4) as usize] * (f - n <= 5) as i32; if v > 0 { doom[k] = (RING[r], v); k += 1; } } }
+            let turns = moving && (clock + d + 1) % EVERY == 0;
+            let gone = if turns { orbit.fallen(n + 1) } else { 0 };
+            let w = When { board, turns, gone, doom };
+            if turns { board = orbit.turned(board) & !gone; }
+            w
+        }).collect();
+        // turning a whole set at once: look each byte of it up
+        let spun = if moving { (0..8).map(|b| std::array::from_fn(|v| orbit.turned(((v as u64) << (8 * b)) & ((1 << N) - 1)))).collect() } else { Vec::new() };
+        Search { taste, when, spun, moving, clock, tt: vec![EMPTY; 1 << TT_BITS], nodes: 0, limit, out: false }
+    }
+    #[inline]
+    fn at(&self, ply: usize) -> &When { &self.when[ply.min(AHEAD - 1)] }
+
+    /// The position after a move, turning and all; and whether that move filled the board (which
+    /// ends the game before anything turns).
+    #[inline]
+    fn child(&self, p: Pos, m: Move, ply: usize) -> (Pos, bool) {
+        let (n, w) = (p.play(m), self.at(ply));
+        if w.board & !(n.me | n.foe) == 0 { return (n, true); }
+        if !w.turns { return (n, false); }
+        let turn = |m: u64| (0..8).fold(0, |o, b| o | self.spun[b][(m >> (8 * b) & 255) as usize]) & !w.gone;
+        (Pos { me: turn(n.me), foe: turn(n.foe) }, false)
+    }
+    /// `nega` on a child, unless the game is already over there.
+    #[inline]
+    fn look(&mut self, (n, full): (Pos, bool), ply: usize, depth: i32, alpha: i32, beta: i32) -> i32 {
+        if full { let d = n.me.count_ones() as i32 - n.foe.count_ones() as i32; return if d > 0 { WIN + d } else if d < 0 { d - WIN } else { 0 }; }
+        self.nega(n, ply, depth, alpha, beta)
+    }
 
     /// Material, minus how exposed each side is: a piece beside an empty cell can be turned.
-    fn eval(&self, p: Pos) -> i32 {
-        let empty = self.board & !(p.me | p.foe);
+    fn doom(&self, p: Pos, ply: usize) -> i32 { self.at(ply).doom.iter().map(|&(m, v)| v * ((p.me & m).count_ones() as i32 - (p.foe & m).count_ones() as i32)).sum() }
+    fn eval(&self, p: Pos, ply: usize) -> i32 {
+        let empty = self.at(ply).board & !(p.me | p.foe);
         let edge = spread(empty);
         let (mine, theirs) = (p.me.count_ones() as i32, p.foe.count_ones() as i32);
         let (open_me, open_foe) = ((p.me & edge).count_ones() as i32, (p.foe & edge).count_ones() as i32);
         // empty cells only one side can reach are as good as owned
         let (rm, rf) = (spread(p.me) | spread_far(p.me), spread(p.foe) | spread_far(p.foe));
         let safe = (empty & rm & !rf).count_ones() as i32 - (empty & rf & !rm).count_ones() as i32;
-        100 * (mine - theirs) - self.taste.open * (open_me - open_foe) + self.taste.safe * safe + self.taste.tempo
+        100 * (mine - theirs) - self.doom(p, ply) - self.taste.open * (open_me - open_foe) + self.taste.safe * safe + self.taste.tempo
     }
 
-    fn end(&self, p: Pos) -> Option<i32> {
-        let empty = self.board & !(p.me | p.foe);
+    fn end(&self, p: Pos, board: u64) -> Option<i32> {
+        let empty = board & !(p.me | p.foe);
         let (a, b, e) = (p.me.count_ones() as i32, p.foe.count_ones() as i32, empty.count_ones() as i32);
-        let d = if p.me == 0 || p.stuck(self.board) { a - b - e } else if p.foe == 0 { a - b + e } else if e == 0 { a - b } else { return None };
+        let d = if p.me == 0 || p.stuck(board) { a - b - e } else if p.foe == 0 { a - b + e } else if e == 0 { a - b } else { return None };
         Some(if d > 0 { WIN + d } else if d < 0 { d - WIN } else { 0 })
     }
 
-    fn moves(&self, p: Pos, first: Move) -> List {
+    fn moves(&self, p: Pos, board: u64, first: Move) -> List {
         let mut l = List { m: [(0, Move::default()); 400], n: 0 };
-        let empty = self.board & !(p.me | p.foe);
+        let empty = board & !(p.me | p.foe);
         let edge_after = |t: usize| (NEAR[t] & empty).count_ones() as i32;
         let steps = spread(p.me) & empty;
         for t in Bits(steps) {
@@ -90,12 +131,15 @@ impl Search {
         l
     }
 
-    fn nega(&mut self, p: Pos, depth: i32, mut alpha: i32, beta: i32) -> i32 {
+    fn nega(&mut self, p: Pos, ply: usize, depth: i32, mut alpha: i32, beta: i32) -> i32 {
         self.nodes += 1;
         if self.nodes >= self.limit { self.out = true; return 0; }
-        if let Some(v) = self.end(p) { return v; }
-        if depth <= 0 { return self.eval(p); }
-        let key = (p.me ^ p.foe.rotate_left(31).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_mul(0xD6E8_FEB8_6659_FD93) | 1;
+        let (board, turns) = { let w = self.at(ply); (w.board, w.turns) };
+        if let Some(v) = self.end(p, board) { return v; }
+        if depth <= 0 { return self.eval(p, ply); }
+        // on a moving board the same pieces mean something else a move later
+        let tick = if self.moving { (self.clock as u64 + ply as u64 + 1).wrapping_mul(0xA24B_AED4_963E_E407) } else { 0 };
+        let key = (tick ^ p.me ^ p.foe.rotate_left(31).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_mul(0xD6E8_FEB8_6659_FD93) | 1;
         let slot = (key >> (64 - TT_BITS)) as usize;
         let e = self.tt[slot];
         let mut first = Move { from: 255, to: 255 };
@@ -103,9 +147,10 @@ impl Search {
             first = e.best;
             if e.depth as i32 >= depth && (e.kind == 0 || e.kind == 1 && e.score >= beta || e.kind == 2 && e.score <= alpha) { return e.score; }
         }
-        let mut l = self.moves(p, first);
-        let base = 100 * (p.me.count_ones() as i32 - p.foe.count_ones() as i32);
-        let room = (self.board & !(p.me | p.foe)).count_ones() > 6;
+        let mut l = self.moves(p, board, first);
+        let base = 100 * (p.me.count_ones() as i32 - p.foe.count_ones() as i32) - self.doom(p, ply);
+        let room = !turns && (board & !(p.me | p.foe)).count_ones() > 6; // (a turning can change more than the last ply allows for)
+        let margin = if self.at(ply).doom[0].1 > 0 { 250 } else { 150 };
         let (a0, mut best, mut bm) = (alpha, -INF, Move::default());
         for k in 0..l.n {
             // pick the best remaining (most nodes cut off after a move or two, so don't sort it all)
@@ -116,15 +161,15 @@ impl Search {
             if depth == 1 && k > 0 && room {
                 // last ply: this move's material is known, and position is worth a piece and a half at most
                 let step = (NEAR[m.from as usize] >> m.to & 1) as i32;
-                let most = base + 100 * step + 200 * (NEAR[m.to as usize] & p.foe).count_ones() as i32 + 150;
+                let most = base + 100 * step + 200 * (NEAR[m.to as usize] & p.foe).count_ones() as i32 + margin;
                 if most <= alpha { best = best.max(most); continue; }
             }
-            let n = p.play(m);
-            let v = if k == 0 { -self.nega(n, depth - 1, -beta, -alpha) } else {
+            let n = self.child(p, m, ply);
+            let v = if k == 0 { -self.look(n, ply + 1, depth - 1, -beta, -alpha) } else {
                 // later, quieter moves get a shallower look first
                 let cut = (depth >= 4 && k >= 14 && s < 60) as i32;
-                let mut v = -self.nega(n, depth - 1 - cut, -alpha - 1, -alpha);
-                if v > alpha && (cut > 0 || v < beta) { v = -self.nega(n, depth - 1, -beta, -alpha); }
+                let mut v = -self.look(n, ply + 1, depth - 1 - cut, -alpha - 1, -alpha);
+                if v > alpha && (cut > 0 || v < beta) { v = -self.look(n, ply + 1, depth - 1, -beta, -alpha); }
                 v
             };
             if self.out { return 0; }
@@ -146,13 +191,15 @@ impl Rng {
 }
 
 pub fn choose(p: Pos, board: u64, skill: f32, seed: u64) -> Option<Move> { choose_with(p, board, skill, seed, TASTE) }
-pub fn choose_with(p: Pos, board: u64, skill: f32, seed: u64, mut taste: Taste) -> Option<Move> {
+pub fn choose_orbit(p: Pos, board: u64, skill: f32, seed: u64, orbit: Orbit, clock: u32) -> Option<Move> { choose_any(p, board, skill, seed, TASTE, orbit, clock) }
+pub fn choose_with(p: Pos, board: u64, skill: f32, seed: u64, taste: Taste) -> Option<Move> { choose_any(p, board, skill, seed, taste, Orbit::default(), 0) }
+fn choose_any(p: Pos, board: u64, skill: f32, seed: u64, mut taste: Taste, orbit: Orbit, clock: u32) -> Option<Move> {
     let style = Style::of(skill);
     let mut rng = Rng::new(seed + 1);
     // a slightly different mood each move, so a strong opponent doesn't replay the same game
     taste.open += (rng.f() * 5.0) as i32 - 2; taste.safe += (rng.f() * 5.0) as i32 - 2;
-    let mut s = Search::new(board, style.nodes, taste);
-    let l = s.moves(p, Move { from: 255, to: 255 });
+    let mut s = Search::new(board, style.nodes, taste, orbit, clock);
+    let l = s.moves(p, board, Move { from: 255, to: 255 });
     if l.n == 0 || p.stuck(board) { return None; }
     let mut root: Vec<(i32, Move)> = l.m[..l.n].to_vec();
     // shuffle first (the sort is stable), so equal-looking openings vary from game to game
@@ -170,7 +217,8 @@ pub fn choose_with(p: Pos, board: u64, skill: f32, seed: u64, mut taste: Taste) 
     if seen.is_empty() { seen.push(root[(rng.f() * root.len() as f32) as usize % root.len()]); }
     let mut best = (f32::MIN, seen[0].1);
     for &(_, m) in &seen {
-        let v = -s.nega(p.play(m), depth as i32 - 1, -INF, INF);
+        let n = s.child(p, m, 0);
+        let v = -s.look(n, 1, depth as i32 - 1, -INF, INF);
         if s.out { break; }
         let v = v as f32 + (rng.f() + rng.f() - 1.0) * style.slack;
         if v > best.0 { best = (v, m); }
@@ -183,10 +231,10 @@ fn strongest(s: &mut Search, p: Pos, mut root: Vec<(i32, Move)>, depth: u32) -> 
     for d in 1..=depth as i32 {
         let (mut alpha, mut top, mut scored) = (-INF, None, Vec::with_capacity(root.len()));
         for (k, &(_, m)) in root.iter().enumerate() {
-            let n = p.play(m);
-            let v = if k == 0 { -s.nega(n, d - 1, -INF, INF) } else {
-                let v = -s.nega(n, d - 1, -alpha - 1, -alpha);
-                if v > alpha && !s.out { -s.nega(n, d - 1, -INF, -alpha) } else { v }
+            let n = s.child(p, m, 0);
+            let v = if k == 0 { -s.look(n, 1, d - 1, -INF, INF) } else {
+                let v = -s.look(n, 1, d - 1, -alpha - 1, -alpha);
+                if v > alpha && !s.out { -s.look(n, 1, d - 1, -INF, -alpha) } else { v }
             };
             if s.out { break; }
             if v > alpha { alpha = v; top = Some(m); }

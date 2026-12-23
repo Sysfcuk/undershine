@@ -30,5 +30,16 @@ const inkfold = {
   pool: [[0, 0, 0], [0, 0, 0]], caustic: [0, 0, 0], flash: [[1.0, 0.7, 0.4], [0.2, 0.3, 0.8]],
   sides: ['Paper', 'Ink'], pieces: ['cranes', 'ink drops'], spikes: 'Paper cuts', rain: 'Ink rain', place: 'page', tagline: 'Paper against ink, inside a pop-up book.',
 };
-export const THEMES = [lake, synthwave, inkfold];
+// rings of ice turning round a black hole: every light in the place comes from things falling in
+const ringfall = {
+  id: 'ringfall', name: 'Ringfall', bar: '#05070d', matte: true, rings: true,
+  gems: [[1.0, 0.46, 0.07], [1.0, 0.20, 0.06], [1.0, 0.66, 0.13], [1.2, 0.13, 0.30], [1.3, 0.98, 0.56]], // amber, ember, gold, rose, white-gold
+  jelly: [0.40, 0.42, 1.0],
+  tint: [[1.0, 0.52, 0.16], [0.30, 0.30, 1.0]],
+  spark: [[[2.8, 1.5, 0.4], [2.8, 0.8, 0.3], [2.6, 2.1, 1.3], [2.6, 0.6, 0.8]], [[0.6, 0.7, 2.8], [1.5, 0.5, 2.8], [0.3, 1.7, 2.4]]],
+  mote: [1.0, 0.8, 0.6], shaft: [0, 0, 0],
+  pool: [[0.52, 0.27, 0.09], [0.10, 0.08, 0.40]], caustic: [0.05, 0.05, 0.28], flash: [[2.4, 1.4, 0.7], [0.7, 0.7, 2.2]],
+  sides: ['Light', 'Void'], pieces: ['suns', 'voids'], spikes: 'Solar flare', rain: 'Dark rain', place: 'galaxy', tagline: 'Suns against voids, on rings that turn around a black hole.',
+};
+export const THEMES = [lake, synthwave, inkfold, ringfall];
 export const themeOf = (id) => THEMES.find((t) => t.id === id) || lake;
