@@ -1,0 +1,8 @@
+/target
+__pycache__/
+.claude/
+shots/
+tile.py
+web/test.html
+web/stage-test.html
+web/bot.js

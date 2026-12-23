@@ -1,0 +1,449 @@
+// Every shader in the game. Units: one board cell is 1 across; y = 0 is the top of the board.
+
+const HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D; precision highp samplerCube;
+`;
+export const WATER_Y = -0.62;
+
+// Shared by every surface: the light in the cave.
+const COMMON = `
+uniform mat4 uVP; uniform vec3 uCam; uniform float uTime; uniform float uClip;
+uniform samplerCube uEnv; uniform sampler2D uLight; uniform sampler2D uNoise;
+uniform vec3 uFlash; uniform vec3 uFlashAt; uniform float uDim; uniform vec3 uEye; uniform float uNight;
+const vec3 SUN = vec3(-0.4862, 0.6564, -0.5767);     // low through the cave mouth: everything is lit from behind
+const vec3 DAY = vec3(3.5, 2.55, 1.65);
+#define SUNC (DAY * mix(vec3(1.), vec3(.16,.27,.52), uNight))
+const float WATER = ${WATER_Y.toFixed(3)};
+float sat(float x){ return clamp(x, 0., 1.); }
+vec3 env(vec3 d, float lod){ return textureLod(uEnv, d, lod).rgb; }
+// light from the pieces themselves, gathered top-down over the board (rgb), and their shadow (a)
+vec4 boardLight(vec2 xz){ return texture(uLight, xz / 15. + .5); }
+vec3 sky(vec3 d){
+  float m = max(dot(d, normalize(vec3(-.42, .10, -1.))), 0.);
+  vec3 c = mix(vec3(.004,.013,.021), vec3(.020,.062,.080), smoothstep(-.5, .7, d.y));
+  c += vec3(.55,.20,.30) * pow(m, 2.5) * .12 + vec3(1.05,.42,.24) * pow(m, 11.) * .38 + vec3(1.6,.9,.5) * pow(m, 70.) * .35;
+  c = mix(c, c * vec3(.10,.16,.34) + vec3(.004,.006,.016), uNight);
+  return c;
+}
+vec3 fog(vec3 c, vec3 p){
+  vec3 v = p - uCam; float L = length(v); v /= L;
+  float r = length(p.xz);
+  float f = 1. - exp(-pow(max(r - 7., 0.) * .075, 1.5));
+  f = max(f, (1. - exp(-max(p.y + 1., 0.) * .0)) );
+  return mix(c, sky(v) * uDim, sat(f));
+}
+// scenery standing between the camera and the board sinks out of the way as you turn it
+float sink(vec2 p, float t){
+  vec2 c = uEye.xz; float D = length(c) + .001; vec2 dir = c / D; float along = dot(p, dir), side = abs(dot(p, vec2(-dir.y, dir.x)));
+  float line = (along - 6.) / max(D - 6., 1.) * uEye.y * .75 - .9;
+  return mix(t, min(t, line), smoothstep(8.5, 11., along) * smoothstep(along * .55 + 9., along * .5 + 6., side));
+}
+vec3 flash(vec3 p, vec3 n){ vec3 v = uFlashAt - p; float d2 = dot(v, v); return uFlash * (.35 + .65 * sat(dot(n, v) / sqrt(d2 + .001))) / (1. + d2 * (1.1 + d2 * .5)); }
+`;
+
+// ---------------------------------------------------------------- the environment, baked to a cube map
+export const QUAD_VS = `${HEAD}
+out vec2 uv; void main(){ vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1.; uv = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }`;
+export const ENV_FS = `${HEAD}
+in vec2 uv; uniform int uFace; out vec4 o;
+float h1(float n){ return fract(sin(n * 91.345) * 47453.5453); }
+void main(){
+  vec2 p = uv * 2. - 1.; vec3 d;
+  if (uFace == 0) d = vec3(1., -p.y, -p.x); else if (uFace == 1) d = vec3(-1., -p.y, p.x);
+  else if (uFace == 2) d = vec3(p.x, 1., p.y); else if (uFace == 3) d = vec3(p.x, -1., -p.y);
+  else if (uFace == 4) d = vec3(p.x, -p.y, 1.); else d = vec3(-p.x, -p.y, -1.);
+  d = normalize(d);
+  vec3 c = mix(vec3(.012,.03,.04), vec3(.10,.22,.26), smoothstep(-.6, .9, d.y));
+  // walls of columns: vertical stripes with broken tops (gives the crystals something to bend)
+  float az = atan(d.x, -d.z), s = az * 9., k = floor(s), f = fract(s);
+  float top = .12 + .55 * h1(k) * (.6 + .4 * sin(az * 1.3 + 1.));
+  float wall = smoothstep(top + .02, top - .02, d.y) * smoothstep(-.12, -.05, d.y);
+  float edge = smoothstep(0., .18, f) * smoothstep(1., .82, f);
+  c = mix(c, mix(vec3(.01,.022,.03), vec3(.05,.10,.12), edge * h1(k + 7.)), wall * .9);
+  // the cave mouth: a tall, ragged arch of evening light
+  vec3 m = normalize(vec3(-.42, .24, -1.)); vec2 q = vec2(dot(d, normalize(cross(vec3(0,1,0), m))), d.y - .22) / vec2(.36, .40);
+  float a = length(q) + .10 * sin(q.x * 9. + 1.) * step(0., q.y); float mouth = smoothstep(1.02, .80, a) * step(0., dot(d, m));
+  c = mix(c, mix(vec3(6.2,3.1,1.35), vec3(3.4,2.9,2.8), smoothstep(-.6, .9, q.y)), mouth);
+  c += vec3(1.2,.62,.30) * pow(max(dot(d, m), 0.), 5.) * .55;
+  // a chimney of cool daylight overhead
+  float z = acos(clamp(dot(d, normalize(vec3(.22, 1., .10))), -1., 1.));
+  c += vec3(5.0,6.4,7.0) * smoothstep(.36, .26, z) + vec3(.35,.55,.62) * exp(-z * 2.6);
+  // a faint violet bounce from behind the viewer, so facets facing us aren't dead
+  c += vec3(.34,.20,.50) * pow(max(dot(d, normalize(vec3(.6, .35, .8))), 0.), 4.) * .9;
+  o = vec4(c, 1.);
+}`;
+
+// Tiling noise: r = height, gb = its slope, a = finer grain
+export const NOISE_FS = `${HEAD}
+in vec2 uv; out vec4 o;
+float h(vec2 p, float n){ p = mod(p, n); return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float v(vec2 p, float n){ p *= n; vec2 i = floor(p), f = fract(p); f = f*f*f*(f*(f*6.-15.)+10.); return mix(mix(h(i,n), h(i+vec2(1,0),n), f.x), mix(h(i+vec2(0,1),n), h(i+1.,n), f.x), f.y); }
+float fbm(vec2 p){ float s=0., a=.5, n=8.; for(int i=0;i<5;i++){ s+=a*v(p,n); a*=.5; n*=2.; } return s; }
+void main(){ float e = 1./256.; float c = fbm(uv); o = vec4(c, .5 + (fbm(uv+vec2(e,0)) - c) * 6., .5 + (fbm(uv+vec2(0,e)) - c) * 6., v(uv, 128.) * .5 + v(uv + .37, 64.) * .5); }`;
+
+// ---------------------------------------------------------------- light from the pieces (top-down splats)
+export const SPLAT_VS = `${HEAD}
+layout(location=0) in vec2 aQ; layout(location=4) in vec4 iA; layout(location=5) in vec4 iB; layout(location=6) in vec4 iC;
+out vec2 q; flat out vec4 col; flat out float kind;
+void main(){ // iA: x z radius stretch · iB: colour, shadow · iC: dir.xz, kind
+  q = aQ; col = iB; kind = iC.z; vec2 d = iC.xy, n = vec2(-d.y, d.x);
+  vec2 p = iA.xy + (d * aQ.x * iA.w + n * aQ.y) * iA.z;
+  gl_Position = vec4(p / 7.5, 0., 1.);
+}`;
+export const SPLAT_FS = `${HEAD}
+in vec2 q; flat in vec4 col; flat in float kind; out vec4 o;
+void main(){ float r = length(q); float g = kind > .5 ? pow(max(1. - r, 0.), 2.) : pow(max(1. - r * r, 0.), 2.); o = col * g; }`;
+
+// ---------------------------------------------------------------- basalt columns (the board, and the cave)
+export const COLUMN_VS = `${HEAD}${COMMON}
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aN;
+layout(location=4) in vec4 iA; layout(location=5) in vec4 iB; layout(location=6) in vec4 iC;
+// iA: x z top scale · iB: owner tint, strength · iC: mark colour (signed by kind), random
+out vec3 wp; out vec3 N; out vec3 lp; flat out vec4 tint; flat out vec4 mark; flat out float top; flat out float scale;
+void main(){
+  float t = iA.z; scale = iA.w;
+  if (iB.w < 0.) t = sink(iA.xy, t);
+  lp = vec3(aP.x, aP.y, aP.z); N = aN; top = t; tint = iB; mark = iC;
+  wp = vec3(iA.x + aP.x * iA.w, t + (aP.y < -1. ? -9. : aP.y * iA.w), iA.y + aP.z * iA.w);
+  gl_Position = uVP * vec4(wp, 1.);
+}`;
+export const COLUMN_FS = `${HEAD}${COMMON}
+in vec3 wp; in vec3 N; in vec3 lp; flat in vec4 tint; flat in vec4 mark; flat in float top; flat in float scale; out vec4 o;
+void main(){
+  if (uClip > .5 && wp.y < WATER) discard;
+  bool board = tint.w >= 0.; vec3 V = normalize(uCam - wp), n = normalize(N); float up = n.y;
+  float hx = max(abs(lp.x), abs(lp.x) * .5 + abs(lp.z) * .8660) * 2.;   // 0 at the centre, 1 at the rim
+  vec2 nuv = up > .5 ? wp.xz * .21 + mark.w * 3.1 : vec2(atan(lp.x, lp.z) * .35 + mark.w * 7., wp.y * .16);
+  vec4 t1 = texture(uNoise, nuv), t2 = texture(uNoise, nuv * 3.7 + .3);
+  vec2 sl = (t1.gb - .5) * 1.3 + (t2.gb - .5) * .9;
+  float pol = board ? smoothstep(1.0, .80, hx) : 0.;                     // board tops are worn smooth
+  if (up > .5) n = normalize(n + vec3(-sl.x, 0., -sl.y) * mix(.85, .16, pol));
+  else { n = normalize(n + vec3(sl.x * .8, sl.y * .5, -sl.x * .8)); }
+  // stone: blue-black basalt with paler, chipped rims
+  float g = t1.r * .7 + t2.r * .3;
+  vec3 alb = mix(vec3(.012,.017,.024), vec3(.050,.060,.072), smoothstep(.3, .72, g)) * (.7 + .6 * mark.w);
+  float rim = smoothstep(.86, .97, hx) * step(.3, up);
+  alb = mix(alb, vec3(.12,.125,.13), rim * (.25 + .6 * t2.r));
+  if (!board) alb *= .55; else if (up > .5) alb = mix(alb, vec3(.014,.020,.034) * (.6 + .8 * t1.r), .85 * pol);
+  if (up < .3) { float crack = smoothstep(.035, .0, abs(fract(wp.y * (1.1 + mark.w) + mark.w * 5. + t1.r * .12) - .5) ); alb *= 1. - .55 * crack; }
+  float wet = smoothstep(WATER + .5, WATER + .02, wp.y); alb *= 1. - .45 * wet;
+  float rough = mix(.62, .30, pol); rough = mix(rough, .18, wet);
+  // light
+  vec4 bl = boardLight(wp.xz); float inside = smoothstep(7.2, 6., length(wp.xz));
+  float deep = board ? 1. : .8; float depthAO = up > .3 ? 1. : exp((wp.y - top) * .9) * .75 + .08;
+  float sh = exp(-bl.a * 1.25 * inside);
+  float sun = sat(dot(n, SUN)) * mix(1., sh, .85); if (up < .3 && board) sun *= .25;
+  float shaft = .55 + .45 * smoothstep(9., 2., length(wp.xz - vec2(.6, .2)));
+  vec3 amb = env(n, 6.) * .75 + vec3(.012,.02,.028);
+  vec3 c = alb * (SUNC * sun * shaft + amb * depthAO * mix(1., sh, .5) * 1.7);
+  c += (alb + .008) * bl.rgb * 5.5 * inside * (up > .3 ? 1. : exp((wp.y - .0) * 1.6) * .8);
+  c += alb * flash(wp, n) * 4.;
+  vec3 R = reflect(-V, n); float f = .035 + .6 * pow(1. - sat(dot(n, V)), 5.);
+  c += env(R, 1. + rough * 7.) * f * depthAO * mix(1., sh, .8) * (1. - rough * .55);
+  vec3 H = normalize(V + SUN); float a2 = rough * rough * rough * rough + .002, nh = sat(dot(n, H)), dd = nh * nh * (a2 - 1.) + 1.;
+  c += SUNC * a2 / (3.14 * dd * dd) * f * sat(dot(n, SUN)) * sh * depthAO * (board ? .45 : .8);
+  if (board && up > .3) {
+    // whoever holds a cell stains it: an inlaid seam near the rim, and a wash inside it
+    float seam = smoothstep(.055, .0, abs(hx - .80)), w = tint.w;
+    c += vec3(.45,.62,.80) * .13 * smoothstep(.030, .0, abs(hx - .80)) * (1. - sat(w)); // the cell's own faint inlay
+    c = mix(c, c * (.22 + tint.rgb * 1.05), .85 * w * smoothstep(.86, .78, hx));
+    c += tint.rgb * w * (seam * .95 + .045 * smoothstep(.8, .2, hx));
+    // marks: 1 step, 2 leap, 3 chosen, 4 hint, 5 last move (kind in the integer part of each strength)
+    float kind = floor(mark.x), s = fract(mark.x) * 1.01; float pulse = .5 + .5 * sin(uTime * 3.4 - hx * 3.);
+    if (s > .01) {
+      vec3 mc = kind < 1.5 ? vec3(1.15,.50,.06) : kind < 2.5 ? vec3(.06,.48,1.25) : kind < 3.5 ? vec3(1.) : kind < 4.5 ? vec3(1.,.45,.75) : vec3(.6,.75,.8);
+      float d = length(lp.xz), ring = smoothstep(.030, .010, abs(hx - .80)), dot_ = kind < 1.5 ? smoothstep(.115, .085, d) : smoothstep(.022, .008, abs(d - .105));
+      float amt = kind > 4.5 ? ring * .35 : kind > 2.5 ? ring * 1.7 + .10 * smoothstep(.8, .0, hx) * pulse : ring * 1.05 + dot_ * 1.3 * mark.z + .13 * smoothstep(.80, .1, hx) * (.4 + .6 * pulse);
+      c += mc * amt * s * (1. + mark.y * 1.6);
+    }
+  }
+  c *= uDim;
+  o = vec4(fog(c, wp), 1.);
+}`;
+
+// ---------------------------------------------------------------- crystals
+// Each is a convex solid of 13 planes: six sides, six terminations, one base. The fragment shader
+// traces the ray through the actual solid, facet to facet, so what you see inside is real.
+export const CRYSTAL_VS = `${HEAD}${COMMON}
+layout(location=0) in vec3 aP; layout(location=1) in float aF;
+layout(location=4) in vec4 iA; layout(location=5) in vec4 iB; layout(location=6) in vec4 iC; layout(location=7) in vec4 iD;
+// iA: base position, radius · iB: orientation · iC: colour, glow · iD: height/radius, seed, clarity, ground y
+out vec3 wp; out vec3 lp; flat out int face; flat out vec4 Q; flat out vec4 C; flat out vec4 D; flat out vec4 A;
+vec3 rot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+void main(){
+  lp = aP; if (aP.y > 1.) lp.y += iD.x - 4.;
+  face = int(aF + .5); Q = iB; C = iC; D = iD; A = iA;
+  if (iD.y < 0.) A.y += sink(iA.xz, iD.w) - iD.w; // (scenery)
+  wp = A.xyz + rot(iB, lp * iA.w); gl_Position = uVP * vec4(wp, 1.);
+}`;
+export const TIPS = [0.0, 0.62, 0.18, 0.86, 0.30, 0.52]; // how far each termination face is set back
+export const CRYSTAL_FS = `${HEAD}${COMMON}
+in vec3 wp; in vec3 lp; flat in int face; flat in vec4 Q; flat in vec4 C; flat in vec4 D; flat in vec4 A; out vec4 o;
+uniform int uBounces;
+vec3 rot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec3 unrot(vec4 q, vec3 v){ return rot(vec4(-q.xyz, q.w), v); }
+const vec2 SD[6] = vec2[6](vec2(1.,0.), vec2(.5,.8660254), vec2(-.5,.8660254), vec2(-1.,0.), vec2(-.5,-.8660254), vec2(.5,-.8660254));
+const float TIP[6] = float[6](${TIPS.map((t) => t.toFixed(2)).join(',')});
+const float NY = .56, NX = .8285;
+vec4 plane(int i){ // normal, distance
+  if (i < 6) return vec4(SD[i].x, 0., SD[i].y, .8660254);
+  if (i < 12) return vec4(SD[i-6].x * NX, NY, SD[i-6].y * NX, NY * (D.x + TIP[i-6]) );
+  return vec4(0., -1., 0., 0.);
+}
+float exitAt(vec3 p, vec3 d, out int hit, out vec3 n){
+  float t = 99.; hit = 12; n = vec3(0,-1,0);
+  for (int i = 0; i < 13; i++) { vec4 q = plane(i); float dn = dot(q.xyz, d); if (dn > 1e-4) { float k = (q.w - dot(q.xyz, p)) / dn; if (k < t) { t = k; hit = i; n = q.xyz; } } }
+  return max(t, 0.);
+}
+float edgeAt(vec3 p, vec3 n, int skip){ float e = 9.; for (int i = 0; i < 12; i++) if (i != skip) { vec4 q = plane(i); e = min(e, (q.w - dot(q.xyz, p)) / max(length(cross(q.xyz, n)), .2)); } return e; }
+vec3 around(vec3 p, vec3 d, float lod){ // what lies outside, in world space
+  vec3 c = env(d, lod);
+  if (d.y < -.05) { // looking down at the board: its colours show through
+    vec2 g = p.xz + d.xz * min((p.y - D.w) / -d.y, 3.); vec4 b = boardLight(g);
+    vec3 st = vec3(.075,.095,.12) * (SUNC * .5 * exp(-b.a * 1.2) + .35) + b.rgb * .55; c = mix(c, st, smoothstep(-.05, -.3, d.y) * step(length(g), 6.6)); }
+  return c;
+}
+void main(){
+  if (uClip > .5 && wp.y < WATER) discard;
+  vec3 V = normalize(uCam - wp); vec4 P = plane(face); vec3 nl = P.xyz;
+  // growth lines on the side faces, faint ripples on the tips
+  vec4 nz = texture(uNoise, face < 6 ? vec2(lp.y * .32 + D.y, float(face) * .17 + D.y) : lp.xz * .21 + D.y);
+  vec3 nb = normalize(nl + vec3(0., (nz.g - .5) * (face < 6 ? .55 : .2), 0.) + (nz.b - .5) * .10);
+  vec3 N = rot(Q, nb), R = reflect(-V, N);
+  float ndv = sat(dot(N, V)), F = .045 + .955 * pow(1. - ndv, 5.);
+  vec3 rd = unrot(Q, refract(-V, N, 1. / 1.52)); vec3 ro = lp - nl * 1e-3;
+  vec3 absb = (1.03 - C.rgb) * .95; vec3 thr = vec3(1.), inner = vec3(0.); float len = 0., mil = 0.;
+  for (int b = 0; b < uBounces; b++) {
+    int hit; vec3 n; float t = exitAt(ro, rd, hit, n); ro += rd * t; len += t;
+    // milky roots: quartz clouds towards its base
+    float cloud = exp(-ro.y * .95) * D.z; vec3 T = exp(-absb * t * .62);
+    thr *= T; mil += cloud * (1. - T.g * .4) * .20;
+    if (hit == 12) { vec4 bl = boardLight((A.xyz + rot(Q, ro * A.w)).xz); inner += thr * (bl.rgb * .5 + C.rgb * .16); break; }
+    if (b < 2) { float ie = edgeAt(ro, n, hit); inner += thr * (vec3(.30) + C.rgb * .55) * smoothstep(.075, .0, ie) * (b == 0 ? .95 : .5); thr *= 1. - .45 * smoothstep(.16, .05, ie) * smoothstep(.03, .09, ie);
+      float fr = texture(uNoise, ro.xz * .19 + ro.y * vec2(.11,.07) + D.y).a; inner += thr * C.rgb * smoothstep(.66, .80, fr) * .35; }
+    vec3 wd = rot(Q, rd), wn = rot(Q, n), pw = A.xyz + rot(Q, ro * A.w);
+    vec3 e1 = refract(wd, -wn, 1.50); float k = 0.;
+    if (dot(e1, e1) > 0.) {
+      float c1 = sat(dot(wd, wn)); k = 1. - (.045 + .955 * pow(1. - c1, 4.));
+      if (b == 0) { // white light splits on its first way out
+        vec3 e2 = refract(wd, -wn, 1.535), e3 = refract(wd, -wn, 1.465);
+        if (dot(e2, e2) == 0.) e2 = e1; vec3 a1 = around(pw, e1, 0.); inner += thr * k * vec3(around(pw, e3, 0.).r, a1.g, around(pw, e2, 0.).b);
+      } else inner += thr * k * around(pw, e1, 1.6);
+    }
+    thr *= 1. - k; if (max(thr.r, max(thr.g, thr.b)) < .03 && b > 0) break;
+    rd = reflect(rd, n); ro -= n * 2e-3;
+    if (b == uBounces - 1) inner += thr * C.rgb * .5;
+  }
+  vec4 bl = boardLight(wp.xz); float gnd = wp.y - D.w;
+  // light passing through from behind: the whole body kindles with its own colour
+  float back = pow(sat(dot(-V, SUN) * .5 + .5), 2.);
+  vec3 body = C.rgb * C.rgb * (.01 + .07 * back + .28 * mil) * (SUNC * .42 + bl.rgb * .6) * (.55 + .45 * sat(gnd * 2.));
+  vec3 c = inner * 1.05 * mix(vec3(1.), C.rgb * 1.35, .62) + body;
+  c = mix(c, C.rgb * (vec3(.34) + bl.rgb * .5), sat(mil * .5));
+  c += C.rgb * C.w * (1.1 + 1.6 * exp(-lp.y * .5)) + C.rgb * flash(wp, N) * 1.4;
+  // polished faces: reflections, and a hard glint where a facet catches the sun
+  c = mix(c, env(R, .6), F * .92) + env(R, 0.) * .030;
+  vec3 H = normalize(V + SUN); c += SUNC * (pow(sat(dot(N, H)), 420.) * 9. + pow(sat(dot(N, H)), 40.) * .22);
+  // facet edges are never perfectly sharp: they catch light along their length
+  float e = edgeAt(lp, nl, face);
+  float w = fwidth(e) + .012; c += (C.rgb * .6 + .4) * (.12 + .5 * back) * smoothstep(w * 2., 0., e) * .6;
+  c *= mix(.42, 1., smoothstep(-.02, .22, gnd));
+  o = vec4(fog(c * uDim, wp), 1.);
+}`;
+
+// ---------------------------------------------------------------- jelly
+// One surface for the whole colony: every blob is blended with its neighbours, so a territory of
+// them is a single body. Each fragment marches a ray through its own blob and the six around it.
+export const JELLY_VS = `${HEAD}${COMMON}
+uniform sampler2D uBlobs;
+layout(location=0) in vec3 aP; layout(location=4) in vec4 iA; out vec3 wp; flat out int id;
+void main(){ id = int(iA.x + .5); vec4 a = texelFetch(uBlobs, ivec2(id, 0), 0), b = texelFetch(uBlobs, ivec2(id, 1), 0);
+  float s = a.w / .43; vec3 h = vec3(.66 + abs(b.x) * .8, max(.62 * b.z, .5) * 1.06, .66 + abs(b.y) * .8) * vec3(max(s, .3), max(s, .3), max(s, .3)) * vec3(max(1., 1. / sqrt(b.z)), 1., max(1., 1. / sqrt(b.z)));
+  wp = a.xyz + vec3(0., h.y * .93, 0.) + aP * h; gl_Position = uVP * vec4(wp, 1.); }`;
+export const JELLY_FS = `${HEAD}${COMMON}
+uniform sampler2D uBlobs; uniform float uPixel; uniform int uSteps;
+in vec3 wp; flat in int id; out vec4 o;
+vec4 BA[7]; vec4 BB[7]; vec4 BC[7]; int cnt = 0;
+float smin(float a, float b, float k){ float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
+float one(vec3 p, vec4 a, vec4 b){
+  vec3 q = p - a.xyz; float sy = b.z, sx = 1. / sqrt(sy); q.xz -= b.xy * max(q.y, 0.) * 1.6;
+  q.y -= a.w * .56 * sy;
+  q.y *= q.y < 0. ? .9 : 1.10;                                         // a heavy dome, sitting on the stone
+  q /= vec3(sx, sy, sx); float wob = b.w * sin(atan(q.x, q.z) * 3. + uTime * 9.) * .06 * sat(q.y * 4. + .5);
+  return (length(q) - a.w * (1. + wob)) * min(sx, sy);
+}
+float map(vec3 p){
+  float d = one(p, BA[0], BB[0]);
+  for (int i = 1; i < cnt; i++) d = smin(d, one(p, BA[i], BB[i]),   .44 * BC[i].w);
+  return max(d, BA[0].y - p.y);
+}
+vec3 normalAt(vec3 p){ const vec2 e = vec2(1., -1.) * .004; return normalize(e.xyy * map(p + e.xyy) + e.yyx * map(p + e.yyx) + e.yxy * map(p + e.yxy) + e.xxx * map(p + e.xxx)); }
+void main(){
+  if (uClip > .5 && wp.y < WATER) discard;
+  vec4 n1 = texelFetch(uBlobs, ivec2(id, 3), 0), n2 = texelFetch(uBlobs, ivec2(id, 4), 0);
+  BA[0] = texelFetch(uBlobs, ivec2(id, 0), 0); BB[0] = texelFetch(uBlobs, ivec2(id, 1), 0); BC[0] = texelFetch(uBlobs, ivec2(id, 2), 0); cnt = 1;
+  float mine = BC[0].w;
+  for (int i = 0; i < 6; i++) { int k = int(i < 4 ? n1[i] : n2[i - 4]); if (k < 0) continue;
+    vec4 a = texelFetch(uBlobs, ivec2(k, 0), 0); if (a.w < .02) continue;
+    BA[cnt] = a; BB[cnt] = texelFetch(uBlobs, ivec2(k, 1), 0); BC[cnt] = texelFetch(uBlobs, ivec2(k, 2), 0); BC[cnt].w = max(BC[cnt].w * mine, .02); cnt++; }
+  vec3 rd = normalize(wp - uCam); float t = 0., d = 1., near = 9., tn = 0.; vec3 p = wp;
+  for (int i = 0; i < uSteps; i++) { p = wp + rd * t; d = map(p); if (d < near) { near = d; tn = t; } if (d < .004) break; t += d * .92; if (t > 2.6) break; }
+  float px = uPixel * length(wp - uCam); float cov = 1.;
+  if (d > .004) { cov = sat(1. - (near - .004) / (px * 1.5)); if (cov < .02) discard; p = wp + rd * tn; }
+  // each point of the shared surface belongs to its nearest blob (or two proxies would both draw it)
+  float own = one(p, BA[0], BB[0]), rival = 9.; for (int i = 1; i < cnt; i++) rival = min(rival, one(p, BA[i], BB[i]));
+  bool lost = rival < own - 1e-4;
+  vec3 N = normalAt(p), V = -rd; float ndv = sat(dot(N, V));
+  vec4 a = BA[0], b = BB[0], q = BC[0]; vec4 bl = boardLight(p.xz); float gy = a.y;
+  vec3 tintc = q.rgb;
+  // into the jelly
+  vec3 r = refract(rd, N, 1. / 1.36); vec3 ctr = a.xyz + vec3(b.x * a.w, a.w * .56 * b.z, b.y * a.w);
+  float chord = max(2. * dot(ctr - p, r), .06) ; chord = min(chord, r.y < -.02 ? (p.y - gy) / -r.y : 9.); chord = clamp(chord, .03, 1.1);
+  vec3 ex = p + r * chord; vec4 be = boardLight(ex.xz);
+  vec3 behind = r.y < -.02 ? vec3(.10,.125,.14) * (SUNC * .55 * exp(-be.a * .6) + .4) + be.rgb * .35 : env(r, 2.);
+  vec3 ab = (1.04 - tintc) * 4.2; vec3 T = exp(-ab * chord);
+  float dens = 1. - exp(-chord * 1.75);
+  float wrap = sat(dot(N, SUN) * .5 + .5), thru = pow(sat(dot(rd, SUN) * .5 + .5), 3.) * exp(-chord * 1.1);
+  vec3 thick = mix(tintc * tintc, tintc * tintc * vec3(.10,.62,1.25), sat(chord * 1.25 - .15)); // deep jelly turns emerald, thin edges lime
+  vec3 scat = thick * (SUNC * (.09 * wrap + .58 * thru) + env(N, 5.) * .42 + bl.rgb * .5 + vec3(.05,.07,.04));
+  // light focused by the dome pools at the far foot of the body
+  float pool = pow(sat(1. - length((p - ctr) + SUN * a.w * .75) / (a.w * 1.25)), 2.); scat += tintc * vec3(1.35,1.05,.7) * SUNC * pool * .62;
+  vec3 c = behind * T * (1. - dens * .55) + scat * dens;
+  c += tintc * flash(p, N) * 1.1;
+  // the nucleus: it drifts towards whatever the colony is paying attention to
+  vec3 nu = a.xyz + vec3(n2.z, a.w * (.62 + .08 * sin(uTime * 1.7 + float(id))) * b.z, n2.w) + vec3(b.x, 0., b.y) * a.w * .8;
+  float s = max(dot(nu - p, r), 0.); float dn = length(p + r * s - nu) / (a.w * .30); float nuc = smoothstep(1., .55, dn) ;
+  c = mix(c, vec3(1.,.93,.42) * (.62 + .9 * q.w * 0. + 1.0 * sat(1. - dn * 1.1)) , nuc * .80 * exp(-s * 1.2)); c *= 1. - .30 * smoothstep(1.55, 1., dn) * (1. - nuc);
+  // a few bubbles, rising
+  for (int i = 0; i < 4; i++) { float h = fract(sin(float(id * 7 + i) * 12.9898) * 43758.5453), g = fract(h * 17.3); float yy = fract(uTime * (.05 + .06 * g) + h);
+    vec3 bp = a.xyz + vec3(cos(h * 40.) * .22, .08 + yy * .52 * b.z, sin(h * 40.) * .22) * (a.w / .43); float sb = max(dot(bp - p, r), 0.), rb = .016 + .022 * g, db = length(p + r * sb - bp) / rb;
+    c += vec3(.8,1.,.7) * smoothstep(.45, 0., abs(db - .8)) * .28 * smoothstep(0., .15, yy) * smoothstep(1., .8, yy); }
+  // wet skin
+  float F = .03 + .97 * pow(1. - ndv, 5.); vec3 R = reflect(rd, N); float occ = .35 + .65 * smoothstep(-.1, .5, R.y + (p.y - gy) * .8);
+  c = mix(c, env(R, 1.2) * occ, F * .85) + env(R, .4) * .035 * occ;
+  vec3 H = normalize(V + SUN); c += SUNC * (pow(sat(dot(N, H)), 300.) * 5. + pow(sat(dot(N, H)), 30.) * .10);
+  c += tintc * vec3(1.1,1.,.6) * pow(1. - ndv, 2.6) * .42 * (.35 + wrap);
+  c *= mix(.45, 1., smoothstep(0., .16, p.y - gy));
+  c += tintc * a.w * max(b.w, 0.) * .25;
+  o = vec4(fog(c * uDim, p), cov);
+  vec4 clip = uVP * vec4(p, 1.); gl_FragDepth = clip.z / clip.w * .5 + .5;
+  if (lost) discard; // (last, and outside the loop: some drivers mishandle an early one)
+}`;
+
+// ---------------------------------------------------------------- the lake
+export const WATER_VS = `${HEAD}${COMMON}
+layout(location=0) in vec2 aQ; out vec3 wp; void main(){ wp = vec3(aQ.x * 70., WATER, aQ.y * 70.); gl_Position = uVP * vec4(wp, 1.); }`;
+export const WATER_FS = `${HEAD}${COMMON}
+uniform sampler2D uMirror; uniform vec2 uRes; uniform vec4 uRipples[8]; uniform float uMirrorOn;
+in vec3 wp; out vec4 o;
+void main(){
+  vec3 V = normalize(uCam - wp); vec2 x = wp.xz;
+  vec2 s = (texture(uNoise, x * .045 + uTime * vec2(.006,.004)).gb - .5) * .9 + (texture(uNoise, x * .13 - uTime * vec2(.009,-.006)).gb - .5) * .5;
+  float crest = 0.;
+  for (int i = 0; i < 8; i++) { vec4 r = uRipples[i]; if (r.w <= 0.) continue; vec2 d = x - r.xy; float L = length(d) + .001, f = L - r.z * 2.6, e = exp(-f * f * 2.2) * r.w * exp(-r.z * .9); s += d / L * cos(f * 7.) * e * .55; crest += e * .3; }
+  vec3 N = normalize(vec3(-s.x * .16, 1., -s.y * .16)); float F = .03 + .97 * pow(1. - sat(dot(N, V)), 4.);
+  vec3 R = reflect(-V, N); vec3 refl = env(vec3(R.x, abs(R.y) + .02, R.z), 2.) * .8;
+  if (uMirrorOn > .5) { vec2 uv = gl_FragCoord.xy / uRes; uv += N.xz * vec2(.45, .75); refl = texture(uMirror, clamp(uv, .002, .998)).rgb / max(uDim, .05); }
+  vec4 bl = boardLight(x + N.xz * 1.5); float inside = smoothstep(7.3, 5., length(x));
+  vec3 deep = vec3(.006,.030,.036) + vec3(.010,.055,.055) * exp(-length(x) * .10);
+  vec3 c = deep + (bl.rgb * .30 * inside) * vec3(.5,1.,1.) + deep * flash(wp, N) * 20.;
+  c = mix(c, refl, clamp(F * 1.5 + .10, 0., 1.));
+  vec3 H = normalize(V + SUN); c += SUNC * pow(sat(dot(normalize(vec3(-s.x * .16, 1., -s.y * .16) + (texture(uNoise, x * .5 + uTime * .015).gbr - .5) * vec3(.22,0.,.22)), H)), 420.) * .10 * smoothstep(2., 9., length(x)) + SUNC * vec3(1.,.8,.6) * .012 * pow(sat(dot(N, H)), 60.) + crest * vec3(.05,.09,.10);
+  c *= uDim; o = vec4(mix(c, fog(c, wp), .35 * smoothstep(55., 12., length(x))), 1.);
+}`;
+
+export const BACK_FS = `${HEAD}${COMMON}
+in vec2 uv; uniform mat4 uInv; out vec4 o;
+float h1(float n){ return fract(sin(n * 91.345) * 47453.5453); }
+void main(){
+  vec4 p = uInv * vec4(uv * 2. - 1., 1., 1.); vec3 d = normalize(p.xyz / p.w - uCam);
+  // looking out through the cave mouth at the end of the day
+  vec3 m = normalize(vec3(-.42, 0., -1.)), rt = normalize(cross(m, vec3(0.,1.,0.))); float f = dot(d, m), x = dot(d, rt), y = abs(d.y);
+  vec3 dusk = mix(vec3(1.35,.62,.26), vec3(.92,.30,.30), smoothstep(.0, .13, y)); dusk = mix(dusk, vec3(.30,.17,.38), smoothstep(.09, .28, y)); dusk = mix(dusk, vec3(.05,.10,.24), smoothstep(.24, .52, y));
+  float cl = texture(uNoise, vec2(x * .42 + uTime * .0012, y * 2.1)).r * .65 + texture(uNoise, vec2(x * 1.1 - uTime * .002, y * 5.2 + .3)).r * .35;
+  float bank = smoothstep(.50, .72, cl) * smoothstep(-.02, .06, y); vec2 sp = vec2(x + .10, y - .055); float sd = length(sp);
+  dusk = mix(dusk, mix(vec3(.34,.13,.24), vec3(1.7,.72,.42), smoothstep(.42, .0, sd)), bank * .75);
+  dusk += vec3(1.5,.75,.32) * exp(-sd * 7.) * .8 + vec3(5.,3.6,2.2) * smoothstep(.040, .032, sd) * (1. - bank * .6) * step(0., d.y);
+  dusk = mix(dusk, dusk * vec3(.035,.06,.16) + vec3(.008,.012,.034), uNight);
+  float star = pow(texture(uNoise, vec2(x, y) * 5.3).a, 22.) * 9.; dusk += vec3(.8,.9,1.) * star * max(smoothstep(.25, .5, y), uNight);
+  // the roof: hanging columns, broken off at different lengths, their ends catching the light
+  float s1 = x * 26., k = floor(s1), fr = fract(s1), s2 = x * 15. + .4, k2 = floor(s2);
+  float arch = .50 - .62 * x * x - .30 * x * x * x * x * 4.; float e1 = arch - .10 * h1(k + 3.) - .05 * step(.6, h1(k + 40.)), e2 = arch + .07 - .10 * h1(k2 + 11.);
+  float w = fwidth(y) + .0008; float hang = smoothstep(e1 - w, e1 + w, y), far = smoothstep(e2 - .05 - w, e2 - .05 + w, y);
+  vec3 rock = mix(vec3(.004,.010,.016), vec3(.016,.030,.040), h1(k + 9.) * smoothstep(0., .25, fr) * smoothstep(1., .75, fr)) * exp(-(y - e1) * 2.);
+  rock += vec3(.55,.24,.13) * exp(-(y - e1) * 34.) * .55 + vec3(.40,.16,.12) * smoothstep(.14, .0, fr) * exp(-(y - e1) * 7.) * step(x, .4) * .35;
+  vec3 c = mix(dusk, mix(vec3(.20,.10,.13), vec3(.03,.03,.05), sat((y - e2 + .05) * 6.)), far); c = mix(c, rock, hang);
+  vec3 g = sky(d); c = mix(g, c, smoothstep(.45, .72, f) * 1.); if (d.y < 0.) c = mix(c * .82, g, smoothstep(.0, .12, y)); c = mix(c, max(c, g), .35);
+  o = vec4(c * uDim, 1.);
+}`;
+
+// ---------------------------------------------------------------- light you can see: sparks, bolts, beams, shafts
+export const GLOW_VS = `${HEAD}${COMMON}
+layout(location=0) in vec2 aQ; layout(location=4) in vec4 iA; layout(location=5) in vec4 iB; layout(location=6) in vec4 iC;
+// a capsule from A to B: iA: a, width · iB: b, softness · iC: colour, kind
+out vec2 q; flat out vec4 col; flat out float asp; flat out float soft;
+void main(){
+  vec3 a = iA.xyz, b = iB.xyz, m = (a + b) * .5, ax = b - a; float L = length(ax); vec3 V = normalize(uCam - m);
+  vec3 u = L > 1e-4 ? ax / L : normalize(cross(vec3(0,1,0), V)); vec3 s = cross(u, V); float sl = length(s);
+  if (sl < .05) { u = normalize(cross(vec3(0,1,0), V)); s = cross(V, u); L = 0.; } else s /= sl;
+  if (L < 1e-4) s = normalize(cross(V, u));
+  float w = iA.w; q = vec2(aQ.x * (L * .5 + w), aQ.y * w) / w; asp = L * .5 / w; col = iC; soft = iB.w;
+  gl_Position = uVP * vec4(m + u * aQ.x * (L * .5 + w) + s * aQ.y * w, 1.);
+}`;
+export const GLOW_FS = `${HEAD}
+in vec2 q; flat in vec4 col; flat in float asp; flat in float soft; out vec4 o;
+void main(){
+  if (col.w > 1.5) { // a shaft of light: soft across, fading along
+    float x = q.x / (asp + 1.); o = vec4(col.rgb * pow(1. - min(abs(q.y), 1.), 1.7) * smoothstep(-1., -.2, x) * smoothstep(1., .3, x), 0.); return; }
+  float d = length(vec2(max(abs(q.x) - asp, 0.), q.y));
+  float g = max(1. - d, 0.); o = vec4(col.rgb * (g * g * .6 + smoothstep(.34, .10, d) * soft), 0.);
+}`;
+// small solid drops of jelly (sphere impostors)
+export const DROP_VS = `${HEAD}${COMMON}
+layout(location=0) in vec2 aQ; layout(location=4) in vec4 iA; layout(location=5) in vec4 iB; out vec2 q; out vec3 wp; flat out vec4 col; flat out vec3 X; flat out vec3 Y; flat out vec3 Z;
+void main(){ Z = normalize(uCam - iA.xyz); X = normalize(cross(vec3(0,1,0), Z)); Y = cross(Z, X); q = aQ; col = iB; wp = iA.xyz + (X * aQ.x + Y * aQ.y) * iA.w; gl_Position = uVP * vec4(wp, 1.); }`;
+export const DROP_FS = `${HEAD}${COMMON}
+in vec2 q; in vec3 wp; flat in vec4 col; flat in vec3 X; flat in vec3 Y; flat in vec3 Z; out vec4 o;
+void main(){ float r = dot(q, q); if (r > 1.) discard; float z = sqrt(1. - r); vec3 N = X * q.x + Y * q.y + Z * z, R = reflect(-Z, N);
+  vec3 c = col.rgb * (SUNC * (.12 + .35 * pow(sat(dot(-Z, SUN) * .5 + .5), 2.) + .3 * sat(-dot(N, SUN) * .5 + .3)) + env(N, 5.));
+  c += env(R, 1.) * (.04 + .8 * pow(1. - z, 4.)) + SUNC * pow(sat(dot(N, normalize(Z + SUN))), 120.) * 3.; o = vec4(fog(c * uDim, wp), smoothstep(1., .8, r)); }`;
+
+// ---------------------------------------------------------------- finishing
+export const DOWN_FS = `${HEAD}
+in vec2 uv; uniform sampler2D uTex; uniform vec2 uPx; uniform float uFirst; out vec4 o;
+vec3 s(float x, float y){ vec3 c = texture(uTex, uv + vec2(x, y) * uPx).rgb; return uFirst > .5 ? min(c, vec3(24.)) : c; }
+float w(vec3 c){ return uFirst > .5 ? 1. / (1. + max(c.r, max(c.g, c.b)) * .6) : 1.; }
+void main(){ // 13 taps in five boxes, weighted on the first pass so single hot pixels don't flicker
+  vec3 a=s(-2.,2.),b=s(0.,2.),c=s(2.,2.),d=s(-2.,0.),e=s(0.,0.),f=s(2.,0.),g=s(-2.,-2.),h=s(0.,-2.),i=s(2.,-2.),j=s(-1.,1.),k=s(1.,1.),l=s(-1.,-1.),m=s(1.,-1.);
+  vec3 A=(j+k+l+m)*.25,B=(a+b+d+e)*.25,C=(b+c+e+f)*.25,D=(d+e+g+h)*.25,E=(e+f+h+i)*.25;
+  float wa=w(A)*.5,wb=w(B)*.125,wc=w(C)*.125,wd=w(D)*.125,we=w(E)*.125; o = vec4((A*wa+B*wb+C*wc+D*wd+E*we)/(wa+wb+wc+wd+we), 1.); }`;
+export const UP_FS = `${HEAD}
+in vec2 uv; uniform sampler2D uTex, uBase; uniform vec2 uPx; uniform float uMix; out vec4 o;
+void main(){ vec3 c = vec3(0.); for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) c += texture(uTex, uv + vec2(x,y) * uPx).rgb * float((2-abs(x))*(2-abs(y))); o = vec4(mix(texture(uBase, uv).rgb, c / 16., uMix), 1.); }`;
+export const FINAL_FS = `${HEAD}
+in vec2 uv; uniform sampler2D uTex, uBloom, uSoft, uSofter, uDepth; uniform vec2 uRes; uniform float uTime, uFocus, uBlur, uBloomAmt, uVig, uSat, uFade, uSmooth; uniform vec2 uNF; out vec4 o;
+// edge smoothing: find which way the edge runs from its diagonal neighbours, then blur along it
+vec3 tm(vec2 p){ vec3 c = texture(uTex, p).rgb; return c / (1. + max(c.r, max(c.g, c.b))); }
+vec3 edges(vec2 p){
+  vec2 px = 1. / vec2(textureSize(uTex, 0)); const vec3 L = vec3(.3,.6,.1); vec3 M = tm(p);
+  float nw = dot(tm(p + vec2(-.5,-.5) * px), L), ne = dot(tm(p + vec2(.5,-.5) * px), L), sw = dot(tm(p + vec2(-.5,.5) * px), L), se = dot(tm(p + vec2(.5,.5) * px), L), m = dot(M, L);
+  float lo = min(m, min(min(nw, ne), min(sw, se))), hi = max(m, max(max(nw, ne), max(sw, se))); if (hi - lo < max(.012, hi * .07)) return M / max(1. - max(M.r, max(M.g, M.b)), .002);
+  vec2 d = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se)); d = clamp(d / (min(abs(d.x), abs(d.y)) + max((nw + ne + sw + se) * .03, .002)), -7., 7.) * px;
+  vec3 a = .5 * (tm(p + d * (1./3. - .5)) + tm(p + d * (2./3. - .5))), b = a * .5 + .25 * (tm(p - d * .5) + tm(p + d * .5)); float lb = dot(b, L); vec3 c = lb < lo || lb > hi ? a : b; return c / max(1. - max(c.r, max(c.g, c.b)), .002);
+}
+float lin(float z){ return 2. * uNF.x * uNF.y / (uNF.y + uNF.x - (z * 2. - 1.) * (uNF.y - uNF.x)); }
+vec3 curve(vec3 x){ x *= .82; vec3 a = x * (2.51 * x + .03), b = x * (2.43 * x + .59) + .14; return clamp(a / b, 0., 1.); }
+void main(){
+  vec2 c = uv - .5; float r2 = dot(c, c);
+  vec3 col = uSmooth > .5 ? edges(uv) : texture(uTex, uv).rgb;
+  float z = lin(texture(uDepth, uv).r), coc = clamp((abs(z - uFocus) / z - .02) * uBlur, 0., 1.);
+  col = mix(col, texture(uSoft, uv).rgb, smoothstep(.0, .35, coc)); col = mix(col, texture(uSofter, uv).rgb, smoothstep(.35, 1., coc));
+  if (uSmooth < .5) { vec2 ca = c * r2 * .012; col.r = mix(col.r, texture(uTex, uv - ca).r, 1. - coc); col.b = mix(col.b, texture(uTex, uv + ca).b, 1. - coc); }
+  col = mix(col, texture(uBloom, uv).rgb, uBloomAmt);
+  col *= 1. - uVig * smoothstep(.12, .85, r2 * 1.7);
+  // grade: cool shadows, warm lights
+  float l = dot(col, vec3(.2126,.7152,.0722)); col = mix(vec3(l), col, uSat); col *= mix(vec3(.90,1.02,1.12), vec3(1.05,1.,.95), smoothstep(0., .5, l));
+  col = curve(col * .92); col = pow(col, vec3(1. / 2.2));
+  float g = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 61., vec2(12.9898, 78.233))) * 43758.5453) - .5; col += g * .016;
+  o = vec4(col * uFade, 1.);
+}`;

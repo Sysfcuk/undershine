@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Undershine</title>
+<meta name="description" content="Crystal against jelly, by the light of an underground lake. A quick, beautiful strategy game for one or two.">
+<meta name="theme-color" content="#060d14">
+<meta property="og:title" content="Undershine"><meta property="og:description" content="Crystal against jelly, by the light of an underground lake."><meta property="og:image" content="icons/share.jpg">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="fonts/outfit.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="loading">
+<canvas id="view" tabindex="0" role="application" aria-label="Game board. Arrow keys move between cells, Enter picks up and plays, U takes back, H gives a hint."></canvas>
+<div id="labels" aria-hidden="true"></div>
+<div class="bars" aria-hidden="true"><i></i><i></i></div>
+<div id="feat" aria-hidden="true"><b></b><span></span></div>
+<p id="say" class="sr" aria-live="polite"></p>
+
+<header id="hud">
+  <div class="who" id="who0"><img alt="" id="pic0"><div><strong id="n0">3</strong><small id="l0">You</small></div></div>
+  <div class="tug" aria-hidden="true"><i id="t0"></i><i id="t1"></i></div>
+  <div class="who right" id="who1"><div><strong id="n1">3</strong><small id="l1">Jelly</small></div><img alt="" id="pic1"></div>
+</header>
+<p id="coach" role="status"></p>
+<nav id="tools">
+  <button data-do="undo" aria-label="Take back"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2" transform="translate(0 -2)"/></svg><span>Undo</span></button>
+  <button data-do="hint" aria-label="Hint"><svg viewBox="0 0 24 24"><path d="M9.5 18h5M10.5 21h3M12 3a6 6 0 0 0-3.8 10.7c.8.7 1.3 1.4 1.3 2.3h5c0-.9.5-1.6 1.3-2.3A6 6 0 0 0 12 3Z"/></svg><span>Hint</span></button>
+  <button data-do="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M5 8h14M5 16h14"/></svg><span>Menu</span></button>
+</nav>
+
+<main id="home">
+  <div class="brand"><h1>Undershine</h1><p>Crystal against jelly, by the light of an underground lake.</p></div>
+  <div class="setup">
+    <button class="play" data-do="play"><b>Play</b><small id="playing"></small></button>
+    <button class="ghost" data-do="continue" id="continue" hidden>Continue your game</button>
+    <div class="picks">
+      <button class="pick" data-open="opponent"><small>Opponent</small><b id="p-opp"></b></button>
+      <button class="pick" data-open="boards"><small>Board</small><b id="p-board"></b></button>
+      <button class="pick" data-do="side"><small>You are</small><b id="p-side"></b></button>
+    </div>
+    <div class="links"><button data-open="how">How to play</button><button data-open="settings">Settings</button></div>
+  </div>
+</main>
+
+<dialog id="opponent"><h2>Who are you playing?</h2><div class="list" id="opps"></div></dialog>
+<dialog id="boards"><h2>Choose a board</h2><div class="grid" id="maps"></div></dialog>
+<dialog id="how"><h2>How to play</h2>
+  <ol class="rules">
+    <li><svg viewBox="0 0 120 54" id="r1"></svg><div><b>Step one cell and grow.</b> Your piece stays put and a new one appears beside it.</div></li>
+    <li><svg viewBox="0 0 120 54" id="r2"></svg><div><b>Leap two cells to reach further.</b> The whole piece moves, leaving a gap behind.</div></li>
+    <li><svg viewBox="0 0 120 54" id="r3"></svg><div><b>Land beside enemies to turn them.</b> Every one that touches your landing cell joins you.</div></li>
+  </ol>
+  <p>When nobody can move, whoever holds more of the lake wins. If one side gets stuck, the other takes every empty cell.</p>
+  <p class="tip">Tap a piece and then a cell, or drag it there. Tapping an empty cell next to one of your pieces grows into it. Drag anywhere else to turn the board.</p>
+  <button class="ok" data-close>Got it</button></dialog>
+<dialog id="settings"><h2>Settings</h2>
+  <label class="row"><span>Music</span><input type="checkbox" class="sw" data-set="music"></label>
+  <label class="row"><span>Sound effects</span><input type="checkbox" class="sw" data-set="sfx"></label>
+  <label class="row"><span>Show what each move captures</span><input type="checkbox" class="sw" data-set="numbers"></label>
+  <label class="row"><span>Gentle motion<small>No camera shake or slow-motion close-ups</small></span><input type="checkbox" class="sw" data-set="calm"></label>
+  <label class="row"><span>Faster animations</span><input type="checkbox" class="sw" data-set="brisk"></label>
+  <label class="row"><span>Graphics</span><select data-set="gfx"><option value="auto">Automatic</option><option value="1">Low</option><option value="2">Medium</option><option value="3">High</option><option value="4">Highest</option></select></label>
+  <button class="ok" data-close>Done</button></dialog>
+<dialog id="menu"><h2>Paused</h2><button class="ok" data-close>Keep playing</button><button class="ghost" data-do="restart">Start again</button><button class="ghost" data-open="how">How to play</button><button class="ghost" data-open="settings">Settings</button><button class="ghost" data-do="home">Leave game</button></dialog>
+
+<section id="result" aria-live="polite">
+  <h2 id="r-title"></h2><p id="r-sub"></p>
+  <div class="final"><img id="rp0" alt=""><b id="rs0"></b><i>to</i><b id="rs1"></b><img id="rp1" alt=""></div>
+  <div class="story"><canvas id="graph" height="84" aria-label="Lead over the game. Drag to replay."></canvas><p id="r-note"></p></div>
+  <div class="go"><button class="play" data-do="again"><b>Play again</b><small id="r-next"></small></button><button class="ghost" data-do="home">Home</button></div>
+</section>
+<p id="skip">Tap to skip</p>
+<div id="oops" hidden><h2>Undershine needs a newer browser</h2><p>It draws with WebGL 2, which isn't available here. An up-to-date Chrome, Edge, Firefox or Safari will run it.</p></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
