@@ -31,7 +31,7 @@
 </nav>
 
 <main id="home">
-  <div class="brand"><h1>Undershine</h1><p>Crystal against jelly, by the light of an underground lake.</p></div>
+  <div class="brand"><h1>Undershine</h1><p id="tagline">Crystal against jelly, by the light of an underground lake.</p></div>
   <div class="setup">
     <button class="play" data-do="play"><b>Play</b><small id="playing"></small></button>
     <button class="ghost" data-do="continue" id="continue" hidden>Continue your game</button>
@@ -39,6 +39,7 @@
       <button class="pick" data-open="opponent"><small>Opponent</small><b id="p-opp"></b></button>
       <button class="pick" data-open="boards"><small>Board</small><b id="p-board"></b></button>
       <button class="pick" data-do="side"><small>You are</small><b id="p-side"></b></button>
+      <button class="pick" data-do="theme"><small>Theme</small><b id="p-theme"></b></button>
     </div>
     <div class="links"><button data-open="how">How to play</button><button data-open="settings">Settings</button></div>
   </div>
@@ -52,10 +53,11 @@
     <li><svg viewBox="0 0 120 54" id="r2"></svg><div><b>Leap two cells to reach further.</b> The whole piece moves, leaving a gap behind.</div></li>
     <li><svg viewBox="0 0 120 54" id="r3"></svg><div><b>Land beside enemies to turn them.</b> Every one that touches your landing cell joins you.</div></li>
   </ol>
-  <p>When nobody can move, whoever holds more of the lake wins. If one side gets stuck, the other takes every empty cell.</p>
+  <p>When nobody can move, whoever holds more of the board wins. If one side gets stuck, the other takes every empty cell.</p>
   <p class="tip">Tap a piece and then a cell, or drag it there. Tapping an empty cell next to one of your pieces grows into it. Drag anywhere else to turn the board.</p>
   <button class="ok" data-close>Got it</button></dialog>
 <dialog id="settings"><h2>Settings</h2>
+  <label class="row"><span>Theme</span><select data-set="theme"><option value="lake">Lake</option><option value="synthwave">Synthwave</option></select></label>
   <label class="row"><span>Music</span><input type="checkbox" class="sw" data-set="music"></label>
   <label class="row"><span>Sound effects</span><input type="checkbox" class="sw" data-set="sfx"></label>
   <label class="row"><span>Show what each move captures</span><input type="checkbox" class="sw" data-set="numbers"></label>

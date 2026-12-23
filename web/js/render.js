@@ -2,6 +2,7 @@
 // about the game; stage.js fills the lists.
 import { program, instanced, texture, target, mul, perspective, lookAt, invert, norm, cross, dot, clamp, seeded, leanQuat } from './gl.js';
 import * as S from './shaders.js';
+import { themeOf } from './themes.js';
 
 export const SLOTS = 64; // blobs the data texture can hold
 export const COORDS = []; // axial cell coordinates, in the rules engine's order
@@ -60,10 +61,12 @@ function crystalMesh() {
 const QUAD = { attribs: [[new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), 2]] };
 const BOX = (() => { const o = []; for (const [a, b, c] of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) for (const s of [-1, 1]) for (const [u, v] of (s > 0 ? [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]] : [[-1, -1], [1, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]])) { const p = [0, 0, 0]; p[a] = s; p[b] = u; p[c] = v; o.push(...p); } return { attribs: [[new Float32Array(o), 3]] }; })();
 
-export const GEMS = [[0.98, 0.20, 0.42], [1.0, 0.62, 0.16], [0.24, 0.78, 1.0], [0.66, 0.36, 1.0], [1.0, 0.42, 0.74]]; // rose, amber, aqua, violet, pink
-export const JELLY = [0.40, 0.90, 0.30];
+// The theme's piece colours. Changed in place, so pieces already on the board take the new ones.
+export const GEMS = [0, 1, 2, 3, 4].map(() => [0, 0, 0]), JELLY = [0, 0, 0];
+const paint = (to, from) => from.forEach((v, i) => { if (Array.isArray(v)) paint(to[i], v); else to[i] = v; });
 
-export function createRenderer(canvas) {
+export function createRenderer(canvas, themeId) {
+  let theme = themeOf(themeId), neon = theme.id === 'synthwave'; paint(GEMS, theme.gems); paint(JELLY, theme.jelly);
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
   if (!gl) throw new Error('webgl2');
   if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('webgl2-float');
@@ -71,12 +74,14 @@ export function createRenderer(canvas) {
   const HDR = [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT];
   const maxSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)?.[0] || 0;
 
-  const P = {
-    env: program(gl, S.QUAD_VS, S.ENV_FS, 'env'), noise: program(gl, S.QUAD_VS, S.NOISE_FS, 'noise'), splat: program(gl, S.SPLAT_VS, S.SPLAT_FS, 'splat'),
-    column: program(gl, S.COLUMN_VS, S.COLUMN_FS, 'column'), crystal: program(gl, S.CRYSTAL_VS, S.CRYSTAL_FS, 'crystal'), jelly: program(gl, S.JELLY_VS, S.JELLY_FS, 'jelly'),
-    water: program(gl, S.WATER_VS, S.WATER_FS, 'water'), back: program(gl, S.QUAD_VS, S.BACK_FS, 'back'), glow: program(gl, S.GLOW_VS, S.GLOW_FS, 'glow'), drop: program(gl, S.DROP_VS, S.DROP_FS, 'drop'),
-    down: program(gl, S.QUAD_VS, S.DOWN_FS, 'down'), up: program(gl, S.QUAD_VS, S.UP_FS, 'up'), final: program(gl, S.QUAD_VS, S.FINAL_FS, 'final'),
-  };
+  const programs = {}; // one set per theme, compiled the first time it's shown
+  const compile = () => programs[theme.id] ||= ((prog) => ({
+    env: prog(gl, S.QUAD_VS, S.ENV_FS, 'env'), noise: prog(gl, S.QUAD_VS, S.NOISE_FS, 'noise'), splat: prog(gl, S.SPLAT_VS, S.SPLAT_FS, 'splat'),
+    column: prog(gl, S.COLUMN_VS, S.COLUMN_FS, 'column'), crystal: prog(gl, S.CRYSTAL_VS, S.CRYSTAL_FS, 'crystal'), jelly: prog(gl, S.JELLY_VS, S.JELLY_FS, 'jelly'),
+    water: prog(gl, S.WATER_VS, S.WATER_FS, 'water'), back: prog(gl, S.QUAD_VS, S.BACK_FS, 'back'), glow: prog(gl, S.GLOW_VS, S.GLOW_FS, 'glow'), drop: prog(gl, S.DROP_VS, S.DROP_FS, 'drop'),
+    down: prog(gl, S.QUAD_VS, S.DOWN_FS, 'down'), up: prog(gl, S.QUAD_VS, S.UP_FS, 'up'), final: prog(gl, S.QUAD_VS, S.FINAL_FS, 'final'),
+  }))((g, ...src) => { const name = src.pop(); return program(g, ...src.map((s) => neon ? s.trimStart().replace('\n', '\n#define NEON\n') : s), name); });
+  let P = compile();
   const empty = gl.createVertexArray();
   const tri = () => { gl.bindVertexArray(empty); gl.drawArrays(gl.TRIANGLES, 0, 3); };
   const bind = (unit, tex, kind = gl.TEXTURE_2D) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, tex); };
@@ -88,10 +93,13 @@ export function createRenderer(canvas) {
   gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const tmp = gl.createFramebuffer();
-  gl.bindFramebuffer(gl.FRAMEBUFFER, tmp); gl.disable(gl.DEPTH_TEST);
+  function bakeEnv() {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, tmp); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.activeTexture(gl.TEXTURE0);
   gl.useProgram(P.env.p); gl.viewport(0, 0, 256, 256);
   for (let f = 0; f < 6; f++) { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, env, 0); gl.uniform1i(P.env.u.uFace, f); tri(); }
   gl.bindTexture(gl.TEXTURE_CUBE_MAP, env); gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+  }
+  bakeEnv();
   // the noise is kept twice: 8-bit for the stone (quick to sample), 16-bit for the water, whose long
   // smooth slopes would show the steps
   const grain = (...fmt) => { const n = texture(gl, 512, 512, ...fmt, { min: gl.LINEAR_MIPMAP_LINEAR, wrap: gl.REPEAT }); gl.bindFramebuffer(gl.FRAMEBUFFER, target(gl, n)); gl.viewport(0, 0, 512, 512); gl.useProgram(P.noise.p); tri(); gl.bindTexture(gl.TEXTURE_2D, n); gl.generateMipmap(gl.TEXTURE_2D); return n; };
@@ -110,7 +118,7 @@ export function createRenderer(canvas) {
   const N = { board: 61, cave: 0, crystals: 0, decor: 0, jelly: 0, splats: 0, glows: 0, drops: 0 };
 
   /** The cave: a skirt of broken columns, stepping stones, and walls that open towards the light. */
-  (function cave() {
+  function cave() {
     const rnd = seeded(77), d = L.cave.data; let n = 0;
     const mouth = Math.atan2(-0.42, -1);
     for (let r = -26; r <= 26; r++) for (let q = -26; q <= 26; q++) {
@@ -125,6 +133,11 @@ export function createRenderer(canvas) {
         const open = clamp((da - 0.36) / 0.55), w = clamp((R - 11.5) / 9);
         h = -0.9 + open * (Math.pow(w, 0.8) * (6.5 + wave * 1.6) + rn * 1.1 * w + 0.3) + (1 - open) * wave * 0.25;
       }
+      if (neon) { // a few loose tiles, then open floor, then the city: towers with streets between, parting for the sun
+        const w = clamp((R - 12.5) / 10), open = clamp((da - 0.34) / 0.45), keep = rnd();
+        if (hd <= 6 ? keep > 0.14 : R < 12.5 || keep < 0.42 || !open) continue;
+        h = hd <= 6 ? -0.36 - rn * 0.2 : -0.3 + open * (0.5 + Math.pow(rn, 2.4) * (3.5 + 8.5 * w));
+      }
       if (h < -0.72) continue;
       d.set([x, h, z, 1], n * 12); [d[n * 12 + 1], d[n * 12 + 2]] = [z, h];
       d.set([0, 0, 0, -1, 0, 0, 0, rnd()], n * 12 + 4); n++;
@@ -138,10 +151,11 @@ export function createRenderer(canvas) {
     for (const near of [true, false]) for (let i = 0; i < n; i++) {
       const x = d[i * 12], z = d[i * 12 + 1], h = d[i * 12 + 2], R = Math.hypot(x, z);
       if (near && R > 4.9 && R < 8.6 && h > -0.7 && rnd() < 0.2) cluster(x, h, z, 0.42 + rnd() * 0.5, 4, (rnd() * 5) | 0);
-      if (!near && R > 11 && h > 0 && rnd() < 0.05) cluster(x, h, z, 1.2 + rnd() * 1.7, 5, (rnd() * 5) | 0);
+      if (!near && !neon && R > 11 && h > 0 && rnd() < 0.05) cluster(x, h, z, 1.2 + rnd() * 1.7, 5, (rnd() * 5) | 0);
     }
     N.decor = m; L.decor.upload(m);
-  })();
+  }
+  cave();
 
   // ---- frame buffers, rebuilt when the size or quality changes
   let tier = 3, W = 0, H = 0, FB = null, mips = [];
@@ -169,7 +183,7 @@ export function createRenderer(canvas) {
     const u = p.u; gl.useProgram(p.p);
     gl.uniformMatrix4fv(u.uVP, false, v.vp); gl.uniform3fv(u.uCam, v.eye);
     if (u.uTime) gl.uniform1f(u.uTime, v.s.time); if (u.uClip) gl.uniform1f(u.uClip, v.clip ? 1 : 0); if (u.uDim) gl.uniform1f(u.uDim, v.s.dim);
-    if (u.uNight) gl.uniform1f(u.uNight, v.s.night || 0);
+    if (u.uNight) gl.uniform1f(u.uNight, v.s.night || 0); if (u.uBeat) gl.uniform1f(u.uBeat, v.s.beat || 0); if (u.uScroll) gl.uniform1f(u.uScroll, v.s.scroll || 0);
     if (u.uFlash) { gl.uniform3fv(u.uFlash, v.s.flash); gl.uniform3fv(u.uFlashAt, v.s.flashAt); }
     if (u.uEye) gl.uniform3fv(u.uEye, v.s.eye);
     if (u.uEnv) gl.uniform1i(u.uEnv, 0); if (u.uLight) gl.uniform1i(u.uLight, 1); if (u.uNoise) gl.uniform1i(u.uNoise, 2); if (u.uBlobs) gl.uniform1i(u.uBlobs, 3);
@@ -230,7 +244,7 @@ export function createRenderer(canvas) {
     for (let i = mips.length - 2; i >= 0; i--) { const m = mips[i], n = mips[i + 1]; bind(0, prev); bind(1, m.a); gl.uniform2f(P.up.u.uPx, 1 / n.w, 1 / n.h); gl.uniform1f(P.up.u.uMix, 0.62); gl.bindFramebuffer(gl.FRAMEBUFFER, m.fb); gl.viewport(0, 0, m.w, m.h); tri(); prev = m.b; }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); const u = P.final.u; gl.useProgram(P.final.p);
     [['uTex', FB.color], ['uBloom', mips[0].b], ['uSoft', mips[1].a], ['uSofter', mips[2].a], ['uDepth', FB.depth]].forEach(([k, t], i) => { bind(i, t); gl.uniform1i(u[k], i); });
-    gl.uniform1f(u.uTime, s.time % 100); gl.uniform1f(u.uFocus, s.focus); gl.uniform1f(u.uBlur, s.blur); gl.uniform1f(u.uBloomAmt, s.bloom); gl.uniform1f(u.uVig, s.vig); gl.uniform1f(u.uSat, s.sat); gl.uniform1f(u.uFade, s.fade); gl.uniform1f(u.uSmooth, FB.ms ? 0 : 1); gl.uniform2f(u.uNF, NEAR, FAR);
+    gl.uniform1f(u.uTime, s.time % 100); gl.uniform1f(u.uFocus, s.focus); gl.uniform1f(u.uBlur, s.blur); gl.uniform1f(u.uBloomAmt, s.bloom); gl.uniform1f(u.uVig, s.vig); gl.uniform1f(u.uSat, s.sat); gl.uniform1f(u.uFade, s.fade); gl.uniform1f(u.uSmooth, FB.ms ? 0 : 1); gl.uniform2f(u.uNF, NEAR, FAR); if (u.uRes) gl.uniform2f(u.uRes, W, H);
     tri();
   }
 
@@ -248,6 +262,8 @@ export function createRenderer(canvas) {
     return o.toDataURL();
   }
 
+  function setTheme(id) { const t = themeOf(id); if (t === theme) return; theme = t; neon = t.id === 'synthwave'; paint(GEMS, t.gems); paint(JELLY, t.jelly); P = compile(); bakeEnv(); sortedAt = [1e9, 0]; cave(); }
+
   resize(true);
-  return { gl, lists: L, counts: N, blobs, draw, resize, portrait, get aspect() { return W / H; }, get size() { return [W, H]; }, get tier() { return tier; }, setTier(t) { t = clamp(t, 0, TOP_TIER); if (t !== tier) { tier = t; resize(true); } }, view: (s) => view(s, s.eye, W, H) };
+  return { setTheme, get theme() { return theme; }, gl, lists: L, counts: N, blobs, draw, resize, portrait, get aspect() { return W / H; }, get size() { return [W, H]; }, get tier() { return tier; }, setTier(t) { t = clamp(t, 0, TOP_TIER); if (t !== tier) { tier = t; resize(true); } }, view: (s) => view(s, s.eye, W, H) };
 }

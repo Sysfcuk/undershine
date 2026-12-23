@@ -1,4 +1,5 @@
-// Every shader in the game. Units: one board cell is 1 across; y = 0 is the top of the board.
+// Every shader in the game. With NEON defined they draw the synthwave world instead of the lake.
+// Units: one board cell is 1 across; y = 0 is the top of the board.
 
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; precision highp samplerCube;
@@ -9,16 +10,28 @@ export const WATER_Y = -0.62;
 const COMMON = `
 uniform mat4 uVP; uniform vec3 uCam; uniform float uTime; uniform float uClip;
 uniform samplerCube uEnv; uniform sampler2D uLight; uniform sampler2D uNoise;
-uniform vec3 uFlash; uniform vec3 uFlashAt; uniform float uDim; uniform vec3 uEye; uniform float uNight;
+uniform vec3 uFlash; uniform vec3 uFlashAt; uniform float uDim; uniform vec3 uEye; uniform float uNight; uniform float uBeat, uScroll;
 const vec3 SUN = vec3(-0.4862, 0.6564, -0.5767);     // low through the cave mouth: everything is lit from behind
+#ifdef NEON
+const vec3 DAY = vec3(3.0, 1.55, 2.5);
+#define SUNC (DAY * mix(vec3(1.), vec3(.30,.42,.85), uNight))
+#else
 const vec3 DAY = vec3(3.5, 2.55, 1.65);
 #define SUNC (DAY * mix(vec3(1.), vec3(.16,.27,.52), uNight))
+#endif
 const float WATER = ${WATER_Y.toFixed(3)};
 float sat(float x){ return clamp(x, 0., 1.); }
 vec3 env(vec3 d, float lod){ return textureLod(uEnv, d, lod).rgb; }
 // light from the pieces themselves, gathered top-down over the board (rgb), and their shadow (a)
 vec4 boardLight(vec2 xz){ return texture(uLight, xz / 15. + .5); }
 vec3 sky(vec3 d){
+#ifdef NEON
+  float y = abs(d.y), a = max(dot(normalize(d.xz + 1e-5), vec2(-.3872, -.9220)), 0.);
+  vec3 h = mix(vec3(.13,.018,.24), vec3(.30,.030,.21), pow(a, 3.));
+  vec3 g = mix(h, vec3(.085,.014,.19), smoothstep(0., .26, y)); g = mix(g, vec3(.010,.006,.042), smoothstep(.18, .60, y));
+  g += vec3(1.3,.40,.12) * pow(a, 14.) * exp(-y * 17.) * .32;
+  return mix(g, g * vec3(.34,.42,.80), uNight);
+#endif
   float m = max(dot(d, normalize(vec3(-.42, .10, -1.))), 0.);
   vec3 c = mix(vec3(.004,.013,.021), vec3(.020,.062,.080), smoothstep(-.5, .7, d.y));
   c += vec3(.55,.20,.30) * pow(m, 2.5) * .12 + vec3(1.05,.42,.24) * pow(m, 11.) * .38 + vec3(1.6,.9,.5) * pow(m, 70.) * .35;
@@ -28,7 +41,11 @@ vec3 sky(vec3 d){
 vec3 fog(vec3 c, vec3 p){
   vec3 v = p - uCam; float L = length(v); v /= L;
   float r = length(p.xz);
+#ifdef NEON
+  float f = 1. - exp(-pow(max(r - 8., 0.) * .040, 1.5));
+#else
   float f = 1. - exp(-pow(max(r - 7., 0.) * .075, 1.5));
+#endif
   f = max(f, (1. - exp(-max(p.y + 1., 0.) * .0)) );
   return mix(c, sky(v) * uDim, sat(f));
 }
@@ -53,6 +70,18 @@ void main(){
   else if (uFace == 2) d = vec3(p.x, 1., p.y); else if (uFace == 3) d = vec3(p.x, -1., -p.y);
   else if (uFace == 4) d = vec3(p.x, -p.y, 1.); else d = vec3(-p.x, -p.y, -1.);
   d = normalize(d);
+#ifdef NEON
+  // a dark studio of light tubes: pink low down, cyan overhead, and the striped sun
+  vec3 e = mix(vec3(.02,.008,.05), vec3(.07,.03,.20), smoothstep(-.5, .8, d.y)); float za = atan(d.x, -d.z), toward = pow(max(dot(normalize(d.xz + 1e-5), vec2(-.3872,-.9220)), 0.), 2.);
+  e += vec3(1.5,.16,.75) * exp(-abs(d.y - .04) * 9.) * (.35 + 1.5 * toward);
+  e += vec3(.10,1.5,2.4) * smoothstep(.065, .0, abs(d.y - .62)) * 1.5 + vec3(2.4,.22,1.5) * smoothstep(.055, .0, abs(d.y - .36)) * 1.1;
+  float tw = floor(za * 7.), th = .05 + .26 * h1(tw); e = mix(e, vec3(.012,.006,.03), step(d.y, th) * step(-.05, d.y) * (1. - toward)); e += vec3(.9,.25,1.4) * smoothstep(.02, .0, abs(d.y - th)) * (1. - toward) * .8;
+  vec3 sm = normalize(vec3(-.42, .24, -1.)); vec2 sq = vec2(dot(d, normalize(cross(vec3(0,1,0), sm))), d.y - .24) / .34; float sr = length(sq);
+  e = mix(e, mix(vec3(6.,.7,2.6), vec3(6.5,3.6,.9), smoothstep(-.7, .8, sq.y)) * mix(1., smoothstep(.25,.40, abs(fract(sq.y * 4.) - .5) * 2.), step(sq.y, .1)), smoothstep(1.02, .96, sr) * step(0., dot(d, sm)));
+  e += vec3(3.2,3.8,6.5) * smoothstep(.34, .24, acos(clamp(dot(d, normalize(vec3(.22, 1., .10))), -1., 1.)));
+  e += vec3(.15,.42,.75) * pow(max(dot(d, normalize(vec3(.6, .35, .8))), 0.), 4.);
+  o = vec4(e, 1.); return;
+#endif
   vec3 c = mix(vec3(.012,.03,.04), vec3(.10,.22,.26), smoothstep(-.6, .9, d.y));
   // walls of columns: vertical stripes with broken tops (gives the crystals something to bend)
   float az = atan(d.x, -d.z), s = az * 9., k = floor(s), f = fract(s);
@@ -142,6 +171,22 @@ void main(){
   c += env(R, 1. + rough * 7.) * f * depthAO * mix(1., sh, .8) * (1. - rough * .55);
   vec3 H = normalize(V + SUN); float a2 = rough * rough * rough * rough + .002, nh = sat(dot(n, H)), dd = nh * nh * (a2 - 1.) + 1.;
   c += SUNC * a2 / (3.14 * dd * dd) * f * sat(dot(n, SUN)) * sh * depthAO * (board ? .45 : .8);
+#ifdef NEON
+  { // light tubes along every edge; behind the board, a city with its windows lit
+    float fu = dot(lp.xz, normalize(vec2(-N.z, N.x) + 1e-5)), pick_ = fract(mark.w * 7.31);
+    vec3 tube = board ? vec3(.42,.16,1.2) : pick_ < .40 ? vec3(1.5,.12,.85) : pick_ < .75 ? vec3(.10,.95,1.5) : vec3(.62,.20,1.6);
+    float w = fwidth(fu) + .004, side = smoothstep(w + .012, .004, .272 - abs(fu)) * step(up, .3);
+    c += tube * side * (board ? .55 * exp(wp.y * 2.6) : .75) * (.85 + .3 * uBeat);
+    if (up >= .3) { float rl = smoothstep(.90, .955, hx); c += tube * rl * (board ? .50 * (1. - .75 * sat(tint.w)) : .9); }
+    else if (!board && top > .1) {
+      vec2 g = vec2((fu / .279 * .5 + .5) * 4., wp.y * 4.2), id = floor(g), fr = fract(g), fw = fwidth(g);
+      float hs = fract(sin(dot(id, vec2(12.99,78.23)) + mark.w * 97. + floor(atan(N.x, N.z) * .955 + .5) * 13.1) * 43758.5453), lit = step(.60, hs);
+      float win = smoothstep(.20 - fw.x, .20 + fw.x, fr.x) * smoothstep(.80 + fw.x, .80 - fw.x, fr.x) * smoothstep(.25 - fw.y, .25 + fw.y, fr.y) * smoothstep(.72 + fw.y, .72 - fw.y, fr.y);
+      vec3 wc = hs > .92 ? vec3(.2,1.2,1.7) : hs > .80 ? vec3(1.7,.25,1.0) : vec3(1.5,.75,.28);
+      c += mix(wc * win * lit * .75, vec3(.13,.05,.07), smoothstep(.35, 1.0, max(fw.x, fw.y))) * step(wp.y, top - .12) * smoothstep(-.6, .3, wp.y);
+    }
+  }
+#endif
   if (board && up > .3) {
     // whoever holds a cell stains it: an inlaid seam near the rim, and a wash inside it
     float seam = smoothstep(.055, .0, abs(hx - .80)), w = tint.w;
@@ -247,6 +292,9 @@ void main(){
   // facet edges are never perfectly sharp: they catch light along their length
   float e = edgeAt(lp, nl, face);
   float w = fwidth(e) + .012; c += (C.rgb * .6 + .4) * (.12 + .5 * back) * smoothstep(w * 2., 0., e) * .6;
+#ifdef NEON
+  c += C.rgb * (.85 + .25 * uBeat) * smoothstep(w * 2.2, 0., e); c += C.rgb * C.rgb * .10;
+#endif
   c *= mix(.42, 1., smoothstep(-.02, .22, gnd));
   o = vec4(fog(c * uDim, wp), 1.);
 }`;
@@ -313,7 +361,12 @@ void main(){
   // the nucleus: it drifts towards whatever the colony is paying attention to
   vec3 nu = a.xyz + vec3(n2.z, a.w * (.62 + .08 * sin(uTime * 1.7 + float(id))) * b.z, n2.w) + vec3(b.x, 0., b.y) * a.w * .8;
   float s = max(dot(nu - p, r), 0.); float dn = length(p + r * s - nu) / (a.w * .30); float nuc = smoothstep(1., .55, dn) ;
-  c = mix(c, vec3(1.,.93,.42) * (.62 + .9 * q.w * 0. + 1.0 * sat(1. - dn * 1.1)) , nuc * .80 * exp(-s * 1.2)); c *= 1. - .30 * smoothstep(1.55, 1., dn) * (1. - nuc);
+#ifdef NEON
+  const vec3 NUC = vec3(1.25,.30,1.05);
+#else
+  const vec3 NUC = vec3(1.,.93,.42);
+#endif
+  c = mix(c, NUC * (.62 + .9 * q.w * 0. + 1.0 * sat(1. - dn * 1.1)) , nuc * .80 * exp(-s * 1.2)); c *= 1. - .30 * smoothstep(1.55, 1., dn) * (1. - nuc);
   // a few bubbles, rising
   for (int i = 0; i < 4; i++) { float h = fract(sin(float(id * 7 + i) * 12.9898) * 43758.5453), g = fract(h * 17.3); float yy = fract(uTime * (.05 + .06 * g) + h);
     vec3 bp = a.xyz + vec3(cos(h * 40.) * .22, .08 + yy * .52 * b.z, sin(h * 40.) * .22) * (a.w / .43); float sb = max(dot(bp - p, r), 0.), rb = .016 + .022 * g, db = length(p + r * sb - bp) / rb;
@@ -323,6 +376,9 @@ void main(){
   c = mix(c, env(R, 1.2) * occ, F * .85) + env(R, .4) * .035 * occ;
   vec3 H = normalize(V + SUN); c += SUNC * (pow(sat(dot(N, H)), 300.) * 5. + pow(sat(dot(N, H)), 30.) * .10);
   c += tintc * vec3(1.1,1.,.6) * pow(1. - ndv, 2.6) * .42 * (.35 + wrap);
+#ifdef NEON
+  c += tintc * pow(1. - ndv, 3.) * (.75 + .3 * uBeat);
+#endif
   c *= mix(.45, 1., smoothstep(0., .16, p.y - gy));
   c += tintc * a.w * max(b.w, 0.) * .25;
   o = vec4(fog(c * uDim, p), cov);
@@ -338,6 +394,22 @@ uniform sampler2D uMirror; uniform vec2 uRes; uniform vec4 uRipples[8]; uniform 
 in vec3 wp; out vec4 o;
 void main(){
   vec3 V = normalize(uCam - wp); vec2 x = wp.xz;
+#ifdef NEON
+  // black glass, ruled with light; landings send rings through the grid
+  vec2 rs = vec2(0.); float lift = 0.;
+  for (int i = 0; i < 8; i++) { vec4 r = uRipples[i]; if (r.w <= 0.) continue; vec2 d = x - r.xy; float L = length(d) + .001, f = L - r.z * 2.6, e = exp(-f * f * 2.2) * r.w * exp(-r.z * .9); rs += d / L * cos(f * 7.) * e; lift += e; }
+  vec3 Nf = normalize(vec3(-rs.x * .09, 1., -rs.y * .09)); float Fr = .06 + .94 * pow(1. - sat(dot(Nf, V)), 4.);
+  vec3 Rf = reflect(-V, Nf), rf = env(vec3(Rf.x, abs(Rf.y) + .02, Rf.z), 3.) * .5;
+  if (uMirrorOn > .5) { vec2 muv = gl_FragCoord.xy / uRes + Nf.xz * vec2(.45, .75); rf = texture(uMirror, clamp(muv, .002, .998)).rgb / max(uDim, .05); }
+  const vec2 M = vec2(-.3872,-.9220); vec2 q = vec2(dot(x, vec2(-M.y, M.x)), dot(x, M)) + rs * .16; q.y += uScroll; q /= 1.4;
+  vec2 dq = fwidth(q), gd = abs(fract(q) - .5); gd = .5 - gd; float rr = length(x);
+  vec2 core = smoothstep(dq * 1.2 + .012, vec2(0.), gd) * min(vec2(1.), .05 / dq), halo = exp(-gd * 13.) * .16;
+  float ln = max(core.x, core.y) + halo.x + halo.y; vec3 gc = mix(vec3(1.25,.10,.85), vec3(.25,.28,1.6), smoothstep(4., 16., rr) * (1. - .8 * pow(sat(dot(x / (rr + .01), M)), 3.)));
+  vec4 blf = boardLight(x); float insf = smoothstep(7.3, 5., rr);
+  vec3 cf = vec3(.008,.004,.022) + blf.rgb * .16 * insf; cf = mix(cf, rf, min(Fr * .8 + .13, .62));
+  cf += gc * ln * mix(.45, 1., smoothstep(5.5, 13., rr)) * (.60 + .40 * uBeat + lift * 1.4) * mix(1., .55, uNight); cf += flash(wp, Nf) * .05;
+  cf *= uDim; o = vec4(mix(cf, sky(normalize(wp - uCam)) * uDim, 1. - exp(-pow(max(rr - 12., 0.) * .028, 1.6))), 1.); return;
+#endif
   vec2 s = (texture(uNoise, x * .045 + uTime * vec2(.006,.004)).gb - .5) * .9 + (texture(uNoise, x * .13 - uTime * vec2(.009,-.006)).gb - .5) * .5;
   float crest = 0.;
   for (int i = 0; i < 8; i++) { vec4 r = uRipples[i]; if (r.w <= 0.) continue; vec2 d = x - r.xy; float L = length(d) + .001, f = L - r.z * 2.6, e = exp(-f * f * 2.2) * r.w * exp(-r.z * .9); s += d / L * cos(f * 7.) * e * .55; crest += e * .3; }
@@ -357,6 +429,21 @@ in vec2 uv; uniform mat4 uInv; out vec4 o;
 float h1(float n){ return fract(sin(n * 91.345) * 47453.5453); }
 void main(){
   vec4 p = uInv * vec4(uv * 2. - 1., 1., 1.); vec3 d = normalize(p.xyz / p.w - uCam);
+#ifdef NEON
+  { vec3 c = sky(d); vec2 h2 = normalize(d.xz + 1e-5); const vec2 M = vec2(-.3872,-.9220); float az = atan(h2.x * -M.y + h2.y * M.x, dot(h2, M)), y = d.y;
+    float st = pow(texture(uNoise, vec2(az * .8, d.y) * 4.1).a, 24.) * 14.; c += mix(vec3(1.,.75,1.), vec3(.6,.9,1.), h1(floor(az * 20.))) * st * smoothstep(.16, .42, abs(y)) * (.7 + .3 * sin(uTime * 1.7 + az * 40.));
+    // the sun: sliced by thicker and thicker bands as it sinks
+    vec2 s = vec2(az + .06, y - .098) / .132; float r = length(s), aa = fwidth(r) + .002, k = s.y * 4.6 - .3, cut = clamp(.10 - s.y * .42, 0., .8), fk = fwidth(k) + .001;
+    float slit = s.y < .28 ? smoothstep(cut - fk, cut + fk, fract(k)) * smoothstep(1., 1. - fk * 2., fract(k)) : 1.;
+    vec3 sun = mix(vec3(1.9,.05,.75), vec3(2.6,.78,.10), smoothstep(-.8, .8, s.y)); c += vec3(1.1,.16,.55) * exp(-max(r - .9, 0.) * 3.2) * .30 * mix(1., .5, uNight);
+    c = mix(c, sun * mix(1., .55, uNight), smoothstep(1. + aa, 1. - aa, r) * slit);
+    // far mountains: folded paper with lit creases
+    float mx = az * 7.5, mi = floor(mx), mf = fract(mx), a = h1(mi), b = h1(mi + 1.), low = smoothstep(.10, .55, abs(az + .06)); float ridge = (.014 + .085 * mix(a, b, mf)) * (.25 + .75 * low);
+    float wy = fwidth(y) + .0006; float in_ = smoothstep(ridge + wy, ridge - wy, y) * step(-.001, y);
+    vec3 rock = mix(vec3(.05,.008,.11), vec3(.16,.02,.24), step(b, a)) * (.5 + y * 7.); rock += vec3(.35,.10,.9) * smoothstep(wy * 1.6, 0., abs(fract(mx + y * 9.) - .5) * .012) * .35;
+    c = mix(c, rock, in_); c += vec3(.25,.95,1.5) * smoothstep(wy * 2.2, 0., abs(y - ridge)) * .8 * step(0., y);
+    o = vec4(c * uDim, 1.); return; }
+#endif
   // looking out through the cave mouth at the end of the day
   vec3 m = normalize(vec3(-.42, 0., -1.)), rt = normalize(cross(m, vec3(0.,1.,0.))); float f = dot(d, m), x = dot(d, rt), y = abs(d.y);
   vec3 dusk = mix(vec3(1.35,.62,.26), vec3(.92,.30,.30), smoothstep(.0, .13, y)); dusk = mix(dusk, vec3(.30,.17,.38), smoothstep(.09, .28, y)); dusk = mix(dusk, vec3(.05,.10,.24), smoothstep(.24, .52, y));
@@ -442,7 +529,13 @@ void main(){
   col = mix(col, texture(uBloom, uv).rgb, uBloomAmt);
   col *= 1. - uVig * smoothstep(.12, .85, r2 * 1.7);
   // grade: cool shadows, warm lights
-  float l = dot(col, vec3(.2126,.7152,.0722)); col = mix(vec3(l), col, uSat); col *= mix(vec3(.90,1.02,1.12), vec3(1.05,1.,.95), smoothstep(0., .5, l));
+  float l = dot(col, vec3(.2126,.7152,.0722)); col = mix(vec3(l), col, uSat); 
+#ifdef NEON
+  col *= mix(vec3(1.02,.90,1.22), vec3(1.05,.98,1.02), smoothstep(0., .5, l)); col *= 1. - .045 * (.5 + .5 * sin(gl_FragCoord.y * 6.2832 * 260. / uRes.y));
+#else
+  col *= mix(vec3(.90,1.02,1.12), vec3(1.05,1.,.95), smoothstep(0., .5, l));
+#endif
+
   col = curve(col * .92); col = pow(col, vec3(1. / 2.2));
   float g = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 61., vec2(12.9898, 78.233))) * 43758.5453) - .5; col += g * .016;
   o = vec4(col * uFade, 1.);

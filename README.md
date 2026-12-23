@@ -15,6 +15,8 @@ Tap a piece and then a cell, or drag it there. Tapping an empty cell next to one
 
 *Even match* adjusts to how you play. Otherwise there are five levels, from *Very easy* to *Expert*, and two players on one screen. There are five boards and a new one every day.
 
+Two **themes**, switched from the title screen or in Settings, even mid-game: *Lake*, an underground lake at sunset, and *Synthwave*, a neon city on an endless grid. Each has its own scenery, colours and soundtrack.
+
 ## How it's made
 
 No libraries, no image or sound files: everything you see and hear is computed as you play.
@@ -24,6 +26,7 @@ No libraries, no image or sound files: everything you see and hear is computed a
 | `src/` | Rules and AI in Rust, compiled to 45 KB of WebAssembly: bitboards, iterative-deepening alpha-beta with a transposition table |
 | `web/js/render.js`, `shaders.js` | A WebGL 2 renderer: ray-traced refraction inside each crystal, ray-marched jelly that fuses with its neighbours, reflections, bloom and depth of field |
 | `web/js/stage.js` | Everything that moves: jelly springs, the columns, 16 kinds of takeover, the camera, the finale |
+| `web/js/themes.js` | The colours of each theme; its scenery is in the shaders (`NEON`) and its band in the score |
 | `web/js/audio.js` | The score and sound effects, synthesised live; the music follows the game and the effects stay in its key |
 | `web/js/game.js`, `main.js` | Boards, turns, input, coaching, results and replay |
 

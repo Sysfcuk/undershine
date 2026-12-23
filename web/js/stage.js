@@ -6,8 +6,7 @@ import { clamp, lerp, smooth, smoother, leanQuat, hash, norm, cross, mul, perspe
 
 const TAU = Math.PI * 2, R0 = 0.46;
 export const SHARD = 0, BLOB = 1;
-const TINT = [[0.62, 0.36, 1.0], [0.30, 0.86, 0.20]];
-const SPARK = [[[2.4, 0.9, 1.6], [2.6, 1.6, 0.5], [0.8, 1.9, 2.8], [1.7, 1.0, 2.8]], [[0.9, 2.4, 0.5], [1.7, 2.6, 0.6], [0.5, 1.9, 0.8]]];
+let TINT, SPARK, MOTE, SHAFT; // the theme's colours
 const SUN_XZ = [0.64, 0.76]; // where shadows fall
 const NEAR = CELLS.map(([x, z]) => CELLS.map((c, j) => [j, Math.hypot(c[0] - x, c[1] - z)]).filter(([, d]) => d > 0.1 && d < 1.1).map(([j]) => j));
 const dist = (a, b) => Math.hypot(CELLS[a][0] - CELLS[b][0], CELLS[a][1] - CELLS[b][1]);
@@ -18,9 +17,10 @@ const back = (t) => { t = clamp(t); const c = 1.9; return 1 + (c + 1) * Math.pow
 export function createStage(R, { calm = false } = {}) {
   // calm: no camera shake, hit-stop or slow-motion close-ups
   const L = R.lists, N = R.counts;
+  const dress = () => { ({ tint: TINT, spark: SPARK, mote: MOTE, shaft: SHAFT } = R.theme); }; dress();
   const S = { time: 0, eye: [0, 9, 9], look: [0, 0, 0], roll: 0, fov: 0.62, dim: 1, flash: [0, 0, 0], flashAt: [0, 1, 0], focus: 12, blur: 1, bloom: 0.065, vig: 0.5, sat: 1.08, fade: 0, night: 0, ripples: new Float32Array(32) };
   let snd = new Proxy({}, { get: () => () => {} });
-  let onCine = () => {};
+  let onCine = () => {}, beat = () => 0;
 
   // ---------------------------------------------------------------- the clock
   let now = 0, rate = 1, rateTo = 1, hold = 0, epoch = 0, fast = 1;
@@ -248,7 +248,7 @@ export function createStage(R, { calm = false } = {}) {
   }
   function target() {
     const f = fit();
-    if (shot.name === 'title') { const w = R.aspect < 0.8; return { yaw: 0.40 + Math.sin(now * 0.05) * 0.32, el: 0.115 + Math.sin(now * 0.07) * 0.03, d: w ? 15 : 11.5, x: 0, y: w ? 0.9 : 0.75, z: 0, fov: w ? 0.92 : 0.70, blur: 0.9 }; }
+    if (shot.name === 'title') { const w = R.aspect < 0.8; return { yaw: 0.40 + Math.sin(now * 0.05) * 0.32, el: 0.115 + Math.sin(now * 0.07) * 0.03, d: w ? 15 : 11.5, x: 0, y: w ? 0.9 : 0.75, z: 0, fov: w ? 0.92 : 0.70, blur: R.theme.id === 'synthwave' ? 0.3 : 0.9 }; }
     if (shot.name === 'close') { const t = now - shot.t; return { yaw: shot.yaw + t * 0.42, el: 0.56, d: R.aspect < 0.8 ? 7.4 : 5.4, x: shot.x, y: 0.35, z: shot.z, fov: 0.62, blur: 2.0 }; }
     const aside = (pad.side || 0) * Math.tan(f.fov / 2) * R.aspect; // (a panel on the right pushes the view left)
     if (shot.name === 'rest') { const t = now - shot.t, tall = R.aspect < 0.9, yaw = Math.sin(t * 0.12) * 0.3, d = f.d * (tall ? 1.1 : 1), o = aside * d; return { yaw, el: 0.34, d, x: Math.cos(yaw) * o, y: tall ? -d * 0.17 : 0.8, z: -Math.sin(yaw) * o, fov: f.fov, blur: 0.4 }; }
@@ -311,8 +311,8 @@ export function createStage(R, { calm = false } = {}) {
     for (const p of drops) ball(p.x, p.y, p.z, p.r * (1 - smooth((p.t / p.life - 0.6) / 0.4)), ...p.col); for (const d of frameDrops) ball(...d);
     for (const p of sparks) { const f = 1 - p.t / p.life, tw = p.tw ? (Math.random() < 0.5 ? 1.8 : 0.1) : 1; glow(p.x, p.y, p.z, p.x - p.vx * p.len, p.y - p.vy * p.len, p.z - p.vz * p.len, p.size * (0.5 + 0.5 * f) * 2, p.col, f * f * tw * 1.3, p.soft); }
     // dust in the light, and the light itself
-    for (const m of motes) { const x = m.x + Math.sin(now * 0.11 + m.s * 40) * 0.8, y = (m.y + now * 0.06 * (0.4 + m.s)) % 6, z = m.z + Math.cos(now * 0.09 + m.s * 70) * 0.8; glow(x, y, z, x, y, z, 0.014 + 0.014 * m.s, [1.0, 0.75, 0.5], 0.5 * Math.sin((y / 6) * Math.PI) * (0.5 + 0.5 * Math.sin(now * (0.5 + m.s) + m.s * 90)) * S.dim, 1); }
-    for (let k = 0; k < 5; k++) { const x = -2.4 + k * 1.35, z = -1.2 + Math.sin(k * 2.1) * 1.4, w = 0.75 + 0.35 * hash(k); glow(x - 3.4, 6.6, z - 4.0, x + 0.4, -0.5, z + 0.5, w, [0.95, 0.62, 0.36], (0.040 + 0.018 * Math.sin(now * 0.31 + k * 1.7)) * S.dim * shaftK, 0, 2); }
+    for (const m of motes) { const x = m.x + Math.sin(now * 0.11 + m.s * 40) * 0.8, y = (m.y + now * 0.06 * (0.4 + m.s)) % 6, z = m.z + Math.cos(now * 0.09 + m.s * 70) * 0.8; glow(x, y, z, x, y, z, 0.014 + 0.014 * m.s, MOTE, 0.5 * Math.sin((y / 6) * Math.PI) * (0.5 + 0.5 * Math.sin(now * (0.5 + m.s) + m.s * 90)) * S.dim, 1); }
+    for (let k = 0; k < 5; k++) { const x = -2.4 + k * 1.35, z = -1.2 + Math.sin(k * 2.1) * 1.4, w = 0.75 + 0.35 * hash(k); glow(x - 3.4, 6.6, z - 4.0, x + 0.4, -0.5, z + 0.5, w, SHAFT, (0.040 + 0.018 * Math.sin(now * 0.31 + k * 1.7)) * S.dim * shaftK, 0, 2); }
     N.crystals = nc; N.jelly = nj; N.drops = nd; N.splats = ns; N.glows = glowN; frameDrops.length = 0; frameChips.length = 0;
   }
   let shaftK = 1;
@@ -321,7 +321,7 @@ export function createStage(R, { calm = false } = {}) {
   let real = 0, nightTo = 0, dimTo = 1, fadeTo = 1, satTo = 1.08, last = 0;
   function step(dtReal) {
     const d = Math.min(0.05, dtReal); real += d; if (hold > 0) { hold -= d; }
-    rate += (rateTo - rate) * Math.min(1, d * 9); let dt = hold > 0 ? 0 : d * rate * fast; now += dt; S.time = now;
+    rate += (rateTo - rate) * Math.min(1, d * 9); let dt = hold > 0 ? 0 : d * rate * fast; now += dt; S.time = now; S.scroll = ((S.scroll || 0) + (calm ? 0 : dt * 0.55)) % 1.4; const bt = calm ? 0 : beat(); S.beat = bt > (S.beat || 0) ? bt : (S.beat || 0) * Math.exp(-d * 5);
     glowN = 0; for (const e of [...queue]) if (e.e !== epoch && !e.always) e.x = true; else if (now >= e.t || e.e !== epoch) { e.x = true; e.fn(); } queue = queue.filter((e) => !e.x);
     // effects draw their glows straight into the list; keep them behind the frame's own
     const steps = Math.max(1, Math.ceil(dt / 0.0085)); if (dt > 0) for (let i = 0; i < steps; i++) { stepColumns(dt / steps); stepPieces(dt / steps); } stepParticles(dt);
@@ -338,9 +338,11 @@ export function createStage(R, { calm = false } = {}) {
     set calm(v) { calm = v; }, get shot() { return shot.name; },
     S, cells, orbit, cam, step, wait, TAKEOVERS, DECK,
     get now() { return now; },
-    set sound(v) { snd = v || new Proxy({}, { get: () => () => {} }); }, set onCine(v) { onCine = v; }, set onTurn(v) { onTurn = v; }, set speed(v) { fast = v; }, get speed() { return fast; },
+    set sound(v) { snd = v || new Proxy({}, { get: () => () => {} }); }, set onCine(v) { onCine = v; }, set beat(v) { beat = v; }, set onTurn(v) { onTurn = v; }, set speed(v) { fast = v; }, get speed() { return fast; },
     set radius(v) { radius = v; }, set pad(v) { pad = v; }, set focusOn(i) { focus = i == null ? null : CELLS[i]; },
     view: go,
+    /** Change worlds: the board and everything on it stay put. */
+    theme(id) { R.setTheme(id); dress(); },
     reset() { epoch++; queue.forEach((e) => { if (e.always) e.fn(); }); queue = []; fx.length = 0; rateTo = rate = 1; hold = 0; dimTo = 1; satTo = 1.08; nightTo = 0; shaftK = 1; focus = null; onCine(false); for (const p of [...pieces, ...loose]) if (p) drop(p); pieces.fill(null); loose.clear(); for (const c of cells) { c.markTo = 0; c.hotTo = 0; c.wash = 1; } },
     /** Raise a board (`on`: which cells exist) and set its pieces out; `quick` skips the show. */
     setBoard(on, owner, quick = false) {
@@ -398,8 +400,11 @@ export function createStage(R, { calm = false } = {}) {
     /** Where a cell is on screen (0..1 from the top left). */
     project(i, h = 0.2) { const m = mul(perspective(S.fov, R.aspect, 0.3, 90), lookAt(S.eye, S.look, 0)), x = CELLS[i][0], y = cells[i].y + h, z = CELLS[i][1], w = m[3] * x + m[7] * y + m[11] * z + m[15]; return [((m[0] * x + m[4] * y + m[8] * z + m[12]) / w) * 0.5 + 0.5, 0.5 - ((m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * 0.5]; },
     /** The two pieces as pictures, for the scoreboard. */
+    /** Pictures of the two pieces for the scoreboard. Borrows the stage for a moment and puts everything back. */
     portraits(size = 192) {
-      const out = []; for (const s of [SHARD, BLOB]) { api.reset(); cells[30].y = cells[30].base = 0; const p = pieces[30] = piece(s, 30); p.near = []; p.glow = 0.4; if (s === BLOB) p.nuc = [0.06, 0.12]; build(); N.drops = N.glows = 0; out.push(R.portrait({ ...S, eye: [0.3, 1.35, 3.1], look: [0, s ? 0.31 : 0.45, 0], fov: s ? 0.34 : 0.40, dim: 1, time: 1 }, size)); } api.reset(); return out; },
+      const out = [], held = [...pieces], away = [...loose], bits_ = chips.splice(0), c = cells[30], at0 = [c.y, c.base]; pieces.fill(null); loose.clear(); c.y = c.base = 0;
+      for (const s of [SHARD, BLOB]) { const p = pieces[30] = piece(s, 30); p.near = []; p.glow = 0.4; if (s === BLOB) p.nuc = [0.06, 0.12]; build(); N.drops = N.glows = 0; out.push(R.portrait({ ...S, eye: [0.3, 1.35, 3.1], look: [0, s ? 0.31 : 0.45, 0], fov: s ? 0.34 : 0.40, dim: 1, time: 1, night: 0, flash: [0, 0, 0] }, size)); drop(p); pieces[30] = null; }
+      held.forEach((p, i) => { pieces[i] = p; }); away.forEach((p) => loose.add(p)); chips.push(...bits_); [c.y, c.base] = at0; build(); return out; },
   };
   return api;
 }

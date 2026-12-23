@@ -10,7 +10,10 @@
 //   air     a wordless choir for the closing stages
 // Sound effects only use notes of the same scale, so they play along with the music.
 
-const BPM = 76, S16 = 60 / BPM / 4, hz = (m) => 440 * 2 ** ((m - 69) / 12);
+// The synthwave world has a band of its own, in the relative minor (C# minor, so the sound effects still
+// fit) at 104 BPM: a gliding lead with its own hook, a pumping bass, an arpeggio and a drum machine.
+
+let S16 = 60 / 76 / 4; const hz = (m) => 440 * 2 ** ((m - 69) / 12);
 const PENTA = [52, 54, 56, 59, 61]; // E F# G# B C#
 const scale = (k) => PENTA[((k % 5) + 5) % 5] + 12 * Math.floor(k / 5); // the k-th note of the scale, from E3
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -33,7 +36,24 @@ const REPLY = [
   [[0, 78, 6], [6, 76, 2], [8, 73, 8]],
 ];
 
-export function createAudio(context) {
+// synthwave: four bars each of [bass, chord], and the lead's lines over them
+const NEON_A = [[45, [57, 61, 64, 68]], [47, [59, 63, 66, 71]], [49, [56, 61, 64, 68]], [52, [56, 59, 64, 71]]]; // A · B · C#m · E
+const NEON_B = [[42, [57, 61, 64, 66]], [45, [57, 61, 64, 71]], [49, [56, 61, 63, 68]], [47, [59, 63, 66, 68]]]; // F#m7 · Aadd9 · C#m9 · B6
+const NEON_HOOK = [
+  [[0, 73, 3], [3, 76, 3], [6, 80, 5], [12, 78, 2], [14, 76, 2]],
+  [[0, 78, 6], [6, 75, 2], [8, 71, 7]],
+  [[0, 73, 3], [3, 76, 3], [6, 80, 5], [12, 83, 2], [14, 80, 2]],
+  [[0, 80, 3], [3, 78, 3], [6, 76, 9]],
+];
+const NEON_REPLY = [
+  [[2, 81, 2], [4, 80, 4], [8, 76, 7]],
+  [[2, 81, 2], [4, 80, 4], [8, 78, 3], [11, 76, 4]],
+  [[0, 73, 3], [3, 76, 3], [6, 80, 2], [8, 85, 7]],
+  [[0, 83, 6], [6, 80, 2], [8, 78, 7]],
+];
+
+export function createAudio(context, theme = 'lake') {
+  let neon = theme === 'synthwave', L_, R_, pump, trim; const beats = []; S16 = 60 / (neon ? 104 : 76) / 4;
   let ctx = context || null, out, music, sfx, duck, veil, hall, echo, noiseBuf, started = false, live = !context;
   const want = { music: 1, sfx: 1 };
   // what the music is told about the game
@@ -45,42 +65,44 @@ export function createAudio(context) {
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -9; lim.ratio.value = 8; lim.attack.value = 0.004; lim.release.value = 0.18; lim.knee.value = 8;
     out = ctx.createGain(); out.gain.value = 0.9; out.connect(lim).connect(ctx.destination);
     music = ctx.createGain(); sfx = ctx.createGain(); duck = ctx.createGain(); veil = ctx.createBiquadFilter(); veil.type = 'lowpass'; veil.frequency.value = 18000; veil.Q.value = 0.3;
-    music.gain.value = want.music; sfx.gain.value = want.sfx * 1.7; music.connect(veil).connect(duck).connect(out); sfx.connect(out);
+    music.gain.value = want.music; sfx.gain.value = want.sfx * 1.7; trim = ctx.createGain(); trim.gain.value = neon ? 1.45 : 1; music.connect(veil).connect(trim).connect(duck).connect(out); sfx.connect(out);
     const n = ctx.sampleRate; noiseBuf = ctx.createBuffer(1, n * 2, n); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     // a cave: long, dark reverberation with a few distinct early reflections
     const len = Math.floor(n * 3.8), ir = ctx.createBuffer(2, len, n);
     for (let c = 0; c < 2; c++) { const x = ir.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { const t = i / n, a = 0.02 + 0.55 * Math.exp(-t * 1.1); lp += ((Math.random() * 2 - 1) - lp) * a; x[i] = lp * Math.exp(-t * 1.75) * Math.min(1, t * 60); } for (const [t, g] of [[0.023, 0.5], [0.041, 0.4], [0.067, 0.3], [0.103, 0.22]]) x[Math.floor((t + c * 0.004) * n)] += g; }
     hall = ctx.createGain(); const cv = ctx.createConvolver(); cv.buffer = ir; const hg = ctx.createGain(); hg.gain.value = 0.85; hall.connect(cv).connect(hg); hg.connect(duck);
     // dotted-eighth echo, bouncing left and right
-    echo = ctx.createGain(); const L = ctx.createDelay(1), R = ctx.createDelay(1), fb = ctx.createGain(), lp = ctx.createBiquadFilter(), pl = pan(-0.6), pr = pan(0.6); L.delayTime.value = R.delayTime.value = S16 * 3; fb.gain.value = 0.40; lp.type = 'lowpass'; lp.frequency.value = 2600;
+    echo = ctx.createGain(); const L = L_ = ctx.createDelay(1), R = R_ = ctx.createDelay(1), fb = ctx.createGain(), lp = ctx.createBiquadFilter(), pl = pan(-0.6), pr = pan(0.6); L.delayTime.value = R.delayTime.value = S16 * 3; fb.gain.value = 0.40; lp.type = 'lowpass'; lp.frequency.value = 2600;
     echo.connect(lp).connect(L); L.connect(pl); L.connect(R); R.connect(pr); R.connect(fb).connect(lp); for (const p of [pl, pr]) { p.connect(duck); p.connect(hall); }
+    pump = ctx.createGain(); pump.connect(music); // what the kick drum pushes out of its way
   }
+  const hush = () => { const g = ctx.createGain(); g.gain.value = 0; return g; }; // (or the first sample can slip out at full volume: a click)
   const pan = (v) => { if (!ctx.createStereoPanner) return ctx.createGain(); const p = ctx.createStereoPanner(); p.pan.value = v; return p; };
 
   // ---------------------------------------------------------------- voices
   /** One oscillator with a pitch glide and a percussive or held envelope. */
   function tone(f, t, dur, g, { type = 'sine', to = f, glide = dur, a = 0.004, dest = sfx, wet = 0.25, ec = 0, p = 0, hold = false, vib = 0, detune = 0 } = {}) {
-    const o = ctx.createOscillator(), v = ctx.createGain(); o.type = type; o.detune.value = detune; o.frequency.setValueAtTime(f, t); if (to !== f) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + glide);
+    const o = ctx.createOscillator(), v = hush(); o.type = type; o.detune.value = detune; o.frequency.setValueAtTime(f, t); if (to !== f) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + glide);
     v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + a); if (hold) v.gain.setValueAtTime(g, t + Math.max(a, dur * 0.6)); v.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(dur, a + 0.02));
     if (vib) { const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = 5; lg.gain.value = vib; l.connect(lg).connect(o.detune); l.start(t); l.stop(t + dur + 0.05); }
     o.connect(v); let tail = v; if (p) { tail = pan(p); v.connect(tail); } tail.connect(dest); send(tail, hall, wet); send(tail, echo, ec); o.start(t); o.stop(t + dur + 0.05); return o;
   }
   const send = (from, to, amt) => { if (!amt) return; const s = ctx.createGain(); s.gain.value = amt; from.connect(s).connect(to); };
   /** Struck glass: a sine whose overtones come from a second oscillator and die away first. */
-  function bell(m, t, g, { dest = sfx, dur = 1.8, bright = 1, wet = 0.4, ec = 0.2, p = 0, ratio = 3.51 } = {}) {
-    const f = hz(m), c = ctx.createOscillator(), q = ctx.createOscillator(), qg = ctx.createGain(), v = ctx.createGain(); c.frequency.value = f; q.frequency.value = f * ratio;
+  function bell(m, t, g, { dest = sfx, dur = 1.8, bright = 1, wet = 0.4, ec = 0.2, p = 0, ratio = neon ? 2.0 : 3.51 } = {}) {
+    const f = hz(m), c = ctx.createOscillator(), q = ctx.createOscillator(), qg = ctx.createGain(), v = hush(); c.frequency.value = f; q.frequency.value = f * ratio;
     qg.gain.setValueAtTime(f * 1.5 * bright, t); qg.gain.exponentialRampToValueAtTime(f * 0.01, t + dur * 0.32); q.connect(qg).connect(c.frequency);
     v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + 0.003); v.gain.exponentialRampToValueAtTime(g * 0.3, t + dur * 0.22); v.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     c.connect(v); const d = pan(p); v.connect(d); d.connect(dest); send(d, hall, wet); send(d, echo, ec); c.start(t); q.start(t); c.stop(t + dur + 0.05); q.stop(t + dur + 0.05);
   }
   function noise(t, dur, g, { f = 1200, to = f, q = 0.8, type = 'bandpass', a = 0.004, dest = sfx, wet = 0.2, p = 0 } = {}) {
-    const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), v = ctx.createGain(); s.buffer = noiseBuf; s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (to !== f) b.frequency.exponentialRampToValueAtTime(Math.max(30, to), t + dur);
+    const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), v = hush(); s.buffer = noiseBuf; s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (to !== f) b.frequency.exponentialRampToValueAtTime(Math.max(30, to), t + dur);
     v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + a); v.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(b).connect(v); const d = pan(p); v.connect(d); d.connect(dest); send(d, hall, wet); s.start(t, Math.random()); s.stop(t + dur + 0.05);
   }
   /** Something wet: a pitch that dips and springs back, through a moving vowel. */
   function gloop(m, t, g, { dur = 0.22, up = 1.9, dest = sfx } = {}) {
     g *= 0.24; // (the resonant filter adds the rest)
-    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), b = ctx.createBiquadFilter(), v = ctx.createGain(), f = hz(m); o.type = 'sine'; o2.type = 'triangle';
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), b = ctx.createBiquadFilter(), v = hush(), f = hz(m); o.type = 'sine'; o2.type = 'triangle';
     for (const x of [o, o2]) { x.frequency.setValueAtTime(f * 1.35, t); x.frequency.exponentialRampToValueAtTime(f * 0.72, t + dur * 0.35); x.frequency.exponentialRampToValueAtTime(f * up, t + dur); }
     b.type = 'lowpass'; b.Q.value = 7; b.frequency.setValueAtTime(500, t); b.frequency.exponentialRampToValueAtTime(1700, t + dur * 0.8);
     v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + 0.012); v.gain.exponentialRampToValueAtTime(g * 0.5, t + dur * 0.5); v.gain.exponentialRampToValueAtTime(0.0001, t + dur * 1.15);
@@ -88,18 +110,60 @@ export function createAudio(context) {
   }
 
   // ---------------------------------------------------------------- the score
-  function pad(notes, t, len, bright, g) {
-    const f = ctx.createBiquadFilter(), v = ctx.createGain(); f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.setValueAtTime(bright * 0.6, t); f.frequency.linearRampToValueAtTime(bright, t + len * 0.5); f.frequency.linearRampToValueAtTime(bright * 0.6, t + len + 1.2);
+  function pad(notes, t, len, bright, g, dest = music) {
+    const f = ctx.createBiquadFilter(), v = hush(); f.type = 'lowpass'; f.Q.value = 0.5; f.frequency.setValueAtTime(bright * 0.6, t); f.frequency.linearRampToValueAtTime(bright, t + len * 0.5); f.frequency.linearRampToValueAtTime(bright * 0.6, t + len + 1.2);
     v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + 1.1); v.gain.setValueAtTime(g, t + len - 0.1); v.gain.linearRampToValueAtTime(0.0001, t + len + 1.3);
     notes.forEach((m, i) => { for (const [type, det, k] of [['sawtooth', -6 + i, 0.32], ['triangle', 5 - i, 0.75]]) { const o = ctx.createOscillator(), og = ctx.createGain(), p = pan((i / 2 - 1) * 0.55 * (det < 0 ? 1 : -1)); o.type = type; o.frequency.value = hz(m); o.detune.value = det; og.gain.value = k; o.connect(og).connect(p).connect(f); o.start(t); o.stop(t + len + 1.4); } });
-    f.connect(v); v.connect(music); send(v, hall, 0.55);
+    f.connect(v); v.connect(dest); send(v, hall, neon ? 0.3 : 0.55);
   }
   function choir(m, t, len, g) { // "oo": two narrow resonances over a soft saw
-    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), v = ctx.createGain(); o.type = o2.type = 'sawtooth'; o.frequency.value = o2.frequency.value = hz(m); o2.detune.value = 9; const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = 4.6; lg.gain.value = 9; l.connect(lg); lg.connect(o.detune); lg.connect(o2.detune);
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), v = hush(); o.type = o2.type = 'sawtooth'; o.frequency.value = o2.frequency.value = hz(m); o2.detune.value = 9; const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = 4.6; lg.gain.value = 9; l.connect(lg); lg.connect(o.detune); lg.connect(o2.detune);
     v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + len * 0.45); v.gain.linearRampToValueAtTime(0.0001, t + len + 0.7);
     for (const [f, q, k] of [[380, 5, 1], [820, 7, 0.45], [2500, 6, 0.10]]) { const b = ctx.createBiquadFilter(), bg = ctx.createGain(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; bg.gain.value = k; o.connect(b); o2.connect(b); b.connect(bg).connect(v); } v.connect(music); send(v, hall, 0.9); for (const x of [o, o2, l]) { x.start(t); x.stop(t + len + 0.8); }
   }
+  /** An analogue voice: detuned saws through a filter that opens and closes with each note. */
+  function synth(m, t, dur, g, { type = 'sawtooth', spread = 7, cut = 900, peak = 2600, q = 2, fall = 0.25, a = 0.006, rel = 0.12, from = 0, vib = 0, sub = 0, dest = music, wet = 0, ec = 0, p = 0 } = {}) {
+    const b = ctx.createBiquadFilter(), v = hush(), end = t + dur + rel; b.type = 'lowpass'; b.Q.value = q; b.frequency.setValueAtTime(peak, t); b.frequency.exponentialRampToValueAtTime(cut, t + fall);
+    v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g, t + a); v.gain.setValueAtTime(g, t + Math.max(a, dur)); v.gain.exponentialRampToValueAtTime(0.0001, end); const os = [];
+    for (const [det, k, ty, oct] of [[-spread, 0.5, type, 0], [spread, 0.5, type, 0], ...(sub ? [[0, sub, 'square', -12]] : [])]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = ty; o.detune.value = det; og.gain.value = k; if (from) { o.frequency.setValueAtTime(hz(from + oct), t); o.frequency.exponentialRampToValueAtTime(hz(m + oct), t + 0.06); } else o.frequency.value = hz(m + oct); o.connect(og).connect(b); os.push(o); }
+    if (vib) { const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = 5.4; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(vib, t + Math.min(dur, 0.5)); l.connect(lg); for (const o of os) lg.connect(o.detune); os.push(l); }
+    b.connect(v); const d = pan(p); v.connect(d); d.connect(dest); send(d, hall, wet); send(d, echo, ec); for (const o of os) { o.start(t); o.stop(end + 0.03); }
+  }
+  const drum = {
+    kick(t, g) { tone(165, t, 0.30, g, { to: 45, glide: 0.075, dest: music, wet: 0.02 }); noise(t, 0.012, g * 0.35, { f: 3000, dest: music, wet: 0 }); pump.gain.cancelScheduledValues(t); pump.gain.setValueAtTime(0.35, t); pump.gain.linearRampToValueAtTime(1, t + S16 * 3.2); },
+    snare(t, g) { // the big gated one: a burst of room, cut off short
+      tone(230, t, 0.13, g * 0.8, { to: 165, glide: 0.05, type: 'triangle', dest: music, wet: 0.1 }); noise(t, 0.14, g, { f: 2300, q: 0.5, dest: music, wet: 0.12 });
+      const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), v = hush(); s.buffer = noiseBuf; b.type = 'bandpass'; b.frequency.value = 1300; b.Q.value = 0.4; v.gain.setValueAtTime(0.0001, t); v.gain.linearRampToValueAtTime(g * 0.8, t + 0.012); v.gain.linearRampToValueAtTime(g * 0.5, t + 0.21); v.gain.linearRampToValueAtTime(0.0001, t + 0.24); s.connect(b).connect(v).connect(music); s.start(t, Math.random()); s.stop(t + 0.26); },
+    hat(t, g, open) { noise(t, open ? 0.16 : 0.04, g, { f: 9000, q: 0.8, type: 'highpass', dest: music, wet: 0.03, p: 0.25 }); },
+    tom(t, m, g, p) { tone(hz(m) * 1.6, t, 0.32, g, { to: hz(m), glide: 0.09, dest: music, wet: 0.2, p }); },
+  };
+  let slid = 0; // the lead's last note, to glide from
+  function neonSixteenth(n, t) {
+    const s = n % 16, bar = Math.floor(n / 16), b4 = bar % 4, phrase = Math.floor(bar / 4), play = state.scene === 'play', { fill, lead, heat } = state;
+    if (state.scene === 'hush' || t < quietUntil) return;
+    const e = Math.min(1, (play ? 0.25 : 0) + fill * 0.65 + heat * 0.35), late = play && fill > 0.72, dark = play && lead < -0.18, turn = phrase % 4, rest = !play && turn === 3;
+    const [root, ch] = (dark ? phrase % 2 === 0 : turn === 2) ? NEON_B[b4] : NEON_A[b4], open = 1 + 0.5 * Math.max(0, lead) - (dark ? 0.35 : 0);
+    if (s % 4 === 0) { beats.push(t); if (beats.length > 12) beats.shift(); }
+    if (s === 0) { pad(ch, t, S16 * 16, (900 + 1100 * e) * open, 0.052, pump); pad([ch[1] + 12, ch[3] + 12], t, S16 * 16, (1200 + 1400 * e) * open, 0.017, pump); if (late) choir(ch[2] + 12, t, S16 * 16, 0.035); }
+    // bass: a held note on the title; running, with the off-beats up the octave, once you play
+    if (!play) { if (s === 0) synth(root - 12, t, S16 * 14, 0.12, { cut: 260, peak: 420, fall: 1, a: 0.05, q: 1, sub: 0.6, dest: pump }); }
+    else if (s % 2 === 0 || (e > 0.6 && s % 4 === 3)) synth(root - 12 + (s % 4 === 2 ? 12 : 0), t, S16 * 1.3, 0.080, { cut: 190, peak: (520 + 1300 * e) * open, fall: 0.13, q: 2.5, rel: 0.04, sub: 0.55, dest: pump });
+    // arpeggio
+    const fig = [0, 1, 2, 3, 2, 1, 3, 2]; if (play || s % 2 === 0) { const m = ch[fig[(play ? s : s / 2) % 8]] + 12 + (late && s % 8 > 5 ? 12 : 0); synth(m, t, S16 * 0.7, (play ? 0.026 + 0.016 * e : 0.030) * (s % 4 ? 0.8 : 1.15), { type: 'square', spread: 4, cut: 700, peak: (1500 + 2300 * e) * open, fall: 0.12, q: 3, rel: 0.09, dest: pump, ec: 0.3, wet: 0.14, p: Math.sin(n * 0.55) * 0.55 }); }
+    // the lead: states its line, answers it, then leaves room
+    const line = rest ? null : turn === 0 ? NEON_HOOK : turn === 1 ? (play ? NEON_REPLY : null) : turn === 2 ? (e > 0.4 ? NEON_HOOK : null) : fill > 0.45 || heat > 0.4 ? NEON_REPLY : null;
+    if (line) for (const [at, m, l] of line[b4]) if (at === s) {
+      const k = m - (dark ? 12 : 0), o = { spread: 9, cut: (1100 + 900 * e) * open, peak: (2400 + 1800 * e) * open, fall: 0.35, q: 1.2, a: 0.018, rel: 0.22, from: slid && Math.abs(slid - k) < 9 ? slid : 0, vib: l > 4 ? 14 : 0, ec: 0.32, wet: 0.35 }; slid = k;
+      synth(k, t, S16 * l * 0.92, play ? 0.066 : 0.074, o); if (lead > 0.2 && play && l > 2) synth(k - 12, t, S16 * l * 0.92, 0.030, { ...o, from: 0, p: 0.35 });
+    }
+    // drums arrive in stages as the board fills
+    if (play) {
+      if (s % 4 === 0) drum.kick(t, 0.16 + 0.05 * e); if (e > 0.36 && (s === 4 || s === 12)) drum.snare(t, 0.058 + 0.030 * e); if (e > 0.32 && s % 4 === 2) drum.hat(t, 0.020, e > 0.55); if (e > 0.5 && s % 2) drum.hat(t, 0.008);
+      if (e > 0.45 && b4 === 3 && turn % 2 && s >= 10) drum.tom(t, 55 - (s - 10) * 2.4, 0.12, (s - 12.5) * 0.2);
+    }
+  }
   function sixteenth(n, t) {
+    if (neon) return neonSixteenth(n, t);
     const s = n % 16, bar = Math.floor(n / 16), b4 = bar % 4, phrase = Math.floor(bar / 4), play = state.scene === 'play', { fill, lead, heat } = state;
     const e = Math.min(1, (play ? 0.25 : 0) + fill * 0.65 + heat * 0.35), late = play && fill > 0.72, dark = play && lead < -0.18;
     const prog = dark && phrase % 2 ? DARK : phrase % 4 === 2 ? B : A, [root, ch] = prog[b4];
@@ -156,6 +220,10 @@ export function createAudio(context) {
   const ok = () => started && want.sfx > 0 && ctx.state !== 'closed';
   const api = {
     state,
+    /** Hand over to the other world's band, on a fresh phrase. */
+    theme(id) { const v = id === 'synthwave'; if (v === neon) return; neon = v; S16 = 60 / (neon ? 104 : 76) / 4; beats.length = 0; pos = 0; slid = 0; if (!started) return; const t = ctx.currentTime; L_.delayTime.setValueAtTime(S16 * 3, t); R_.delayTime.setValueAtTime(S16 * 3, t); pump.gain.cancelScheduledValues(t); pump.gain.setValueAtTime(1, t); trim.gain.setValueAtTime(neon ? 1.45 : 1, t + 0.4); music.gain.cancelScheduledValues(t); music.gain.setValueAtTime(0, t); music.gain.setTargetAtTime(want.music, t + 0.45, 0.2); nextAt = Math.max(t + 0.5, quietUntil); },
+    /** 1 on each beat, falling away until the next; for lights that keep time. */
+    beat() { if (!started || !want.music || ctx.state !== 'running') return 0; const t = ctx.currentTime; let b = 0; for (const x of beats) if (x <= t) b = Math.exp(-(t - x) * 6); return b; },
     /** Call from the first tap: browsers won't make a sound before one. */
     start() { if (started) { if (ctx.state === 'suspended') ctx.resume(); return; } build(); started = true; ctx.resume?.(); nextAt = ctx.currentTime + 0.15; if (live) timer = setInterval(() => { if (ctx.state === 'running') schedule(ctx.currentTime + 0.35); }, 90); },
     pause(v) { if (!started) return; if (v) ctx.suspend(); else ctx.resume(); },
@@ -177,8 +245,16 @@ export function createAudio(context) {
     /** The last chord. The band stops, then plays you out. */
     end(kind) {
       if (!started) return; const t = ctx.currentTime + 0.05, m = music; state.scene = 'hush'; veil.frequency.setTargetAtTime(18000, t, 0.1); duck.gain.setTargetAtTime(1, t, 0.1); if (!want.music) return;
-      const hit = (notes, at, len, g, br) => pad(notes, t + at, len, br, g);
-      if (kind === 'win') { // the hook, whole, over a rising bass, with crystal runs between
+      const hit = (notes, at, len, g, br) => pad(notes, t + at, len, br, g); beats.length = 0;
+      if (neon) {
+        const say = (list, g, o) => list.forEach(([at, n, l], i) => synth(n, t + at, l, g, { spread: 9, cut: 1700, peak: 4200, fall: 0.4, q: 1.2, a: 0.015, rel: 0.3, from: i ? list[i - 1][1] : 0, vib: l > 0.5 ? 14 : 0, ec: 0.35, wet: 0.4, ...o }));
+        if (kind === 'win') { // the hook, lifted into the major, with the whole band behind it
+          [[0, 45, [57, 61, 64, 68]], [1.2, 47, [59, 63, 66, 71]], [2.4, 52, [59, 64, 68, 71, 76]]].forEach(([at, r, c], i) => { hit(c, at, i === 2 ? 3.6 : 1.2, 0.060, 3400); synth(r - 12, t + at, i === 2 ? 3.4 : 1.1, 0.09, { cut: 420, peak: 1500, fall: 0.5, sub: 0.6 }); choir(c[2] + 12, t + at, i === 2 ? 3.6 : 1.2, 0.04); });
+          say([[0, 73, 0.4], [0.45, 76, 0.4], [0.9, 80, 0.28], [1.2, 78, 0.4], [1.65, 80, 0.4], [2.1, 83, 0.28], [2.4, 88, 2.6]], 0.085); say([[2.4, 80, 2.6]], 0.045);
+          for (let i = 0; i < 4; i++) { drum.kick(t + i * 0.6, 0.20); drum.snare(t + i * 0.6 + 0.3, i > 2 ? 0.09 : 0.07); } drum.kick(t + 2.4, 0.22); drum.snare(t + 2.4, 0.08); for (let i = 0; i < 24; i++) synth([64, 68, 71, 76][i % 4] + 12 * (Math.floor(i / 4) % 2), t + 2.4 + i * 0.1, 0.07, 0.026 * (1 - i / 26), { type: 'square', cut: 800, peak: 4000, fall: 0.12, ec: 0.3, wet: 0.3, p: Math.sin(i) * 0.6 });
+        } else if (kind === 'lose') { hit([49, 56, 61, 64], 0.1, 2.6, 0.056, 800); hit([42, 54, 57, 61], 2.6, 3.2, 0.056, 600); synth(37, t + 0.1, 2.3, 0.10, { cut: 200, peak: 500, sub: 0.6, fall: 1 }); synth(30, t + 2.6, 2.8, 0.10, { cut: 160, peak: 400, sub: 0.6, fall: 1 }); say([[0.3, 68, 0.6], [0.95, 66, 0.6], [1.6, 64, 0.9], [2.6, 61, 1], [3.7, 57, 1.6]], 0.075, { cut: 700, peak: 1500 });
+        } else { hit([45, 57, 61, 64, 71], 0, 2.4, 0.056, 1700); hit([49, 56, 61, 63, 68], 2.4, 3, 0.056, 1500); say([[0.2, 73, 0.4], [0.65, 76, 0.4], [1.1, 80, 1], [2.4, 78, 0.5], [3, 80, 1.6]], 0.07); }
+      } else if (kind === 'win') { // the hook, whole, over a rising bass, with crystal runs between
         [[0, [45, 57, 61, 64, 68, 71]], [1.6, [47, 59, 63, 66, 68, 71]], [3.2, [52, 56, 59, 64, 68, 76]]].forEach(([at, c], i) => { hit(c, at, i === 2 ? 4.5 : 1.6, 0.040, 2600); tone(hz(c[0] - 12), t + at, i === 2 ? 4 : 1.6, 0.18, { dest: m, a: 0.03, hold: true }); choir(c[4], t + at, i === 2 ? 4 : 1.6, 0.05); });
         [[0, 80], [0.3, 78], [0.6, 76], [0.8, 83], [1.6, 80], [1.9, 78], [2.2, 80], [2.4, 85], [2.8, 83], [3.2, 88], [4.0, 83], [4.4, 85], [4.8, 88]].forEach(([at, n]) => { bell(n, t + at, 0.11, { dest: m, dur: 2, bright: 1, ec: 0.35 }); bell(n - 12, t + at, 0.05, { dest: m, dur: 1.6 }); });
         for (let i = 0; i < 15; i++) bell(scale(5 + i), t + 3.2 + i * 0.045, 0.022, { dest: m, dur: 0.9, p: i / 9 - 0.8 }); [0, 0.8, 1.6, 2.4, 3.2].forEach((at) => tone(100, t + at, 0.3, 0.2, { to: 42, glide: 0.1, dest: m }));
@@ -194,8 +270,8 @@ export function createAudio(context) {
 }
 
 /** Render the music to a WAV (for checking levels). `script`: [[seconds, (audio) => …], …] */
-export async function renderWav(seconds, script = []) {
-  const rate = 32000, off = new OfflineAudioContext(2, seconds * rate, rate), a = createAudio(off); a.start(); const steps = [...script].sort((x, y) => x[0] - y[0]);
+export async function renderWav(seconds, script = [], theme) {
+  const rate = 32000, off = new OfflineAudioContext(2, seconds * rate, rate), a = createAudio(off, theme); a.start(); const steps = [...script].sort((x, y) => x[0] - y[0]);
   for (const [t, fn] of steps) { if (t > 0) off.suspend(t).then(() => { fn(a); a._schedule(off.currentTime + 0.3); off.resume(); }); else fn(a); }
   for (let t = 0.125; t < seconds; t += 0.25) off.suspend(t).then(() => { a._schedule(t + 0.4); off.resume(); });
   const b = await off.startRendering(), L = b.getChannelData(0), R = b.getChannelData(1), n = L.length, v = new DataView(new ArrayBuffer(44 + n * 4)), s = (o, x) => [...x].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
