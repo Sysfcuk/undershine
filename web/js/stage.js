@@ -43,6 +43,8 @@ export function createStage(R, { calm = false } = {}) {
   const slots = Array.from({ length: SLOTS }, (_, i) => SLOTS - 1 - i);
   function crystalSet(seed) {
     const c0 = (hash(seed * 3.1) * 5) | 0;
+    // inkfold: a single crane (the other five parts are only ever felt)
+    if (R.theme.id === 'inkfold') return Array.from({ length: 6 }, (_, k) => ({ yaw: k * 1.2566, lean: 0, spin: -0.75 + (hash(seed) - 0.5) * 1.5, h: k ? 0 : 0.80, r: k ? 0 : 0.70, off: 0, bird: true, col: GEMS[(c0 + k) % 5], seed: hash(seed * 7 + k) * 9 + 0.01 }));
     // synthwave: one tall diamond, hovering, with a ring of small ones in orbit
     if (R.theme.id === 'synthwave') return Array.from({ length: 6 }, (_, k) => ({ yaw: k * 1.2566 + hash(seed) * 6, lean: 0, spin: hash(seed + k * 7) * 6, h: k ? 0.26 : 1.0, r: k ? 0.085 : 0.335, off: k ? 0.39 : 0, hover: k ? 0.20 + 0.16 * (k % 2) : 0.09, orbit: k ? 0.55 : 0, whirl: k ? 1.6 : 0.7, col: GEMS[(c0 + (k ? 1 + (k % 2) : 0)) % 5], seed: hash(seed * 7 + k) * 9 + 0.01 }));
     return Array.from({ length: 6 }, (_, k) => {
@@ -250,7 +252,7 @@ export function createStage(R, { calm = false } = {}) {
   }
   function target() {
     const f = fit();
-    if (shot.name === 'title') { const w = R.aspect < 0.8; return { yaw: 0.40 + Math.sin(now * 0.05) * 0.32, el: 0.115 + Math.sin(now * 0.07) * 0.03, d: w ? 15 : 11.5, x: 0, y: w ? 0.9 : 0.75, z: 0, fov: w ? 0.92 : 0.70, blur: R.theme.id === 'synthwave' ? 0.3 : 0.9 }; }
+    if (shot.name === 'title') { const w = R.aspect < 0.8; return { yaw: 0.40 + Math.sin(now * 0.05) * 0.32, el: 0.115 + Math.sin(now * 0.07) * 0.03, d: w ? 15 : 11.5, x: 0, y: 0.1, z: 0, fov: w ? 0.92 : 0.70, blur: R.theme.id === 'synthwave' ? 0.3 : 0.9 }; }
     if (shot.name === 'close') { const t = now - shot.t; return { yaw: shot.yaw + t * 0.42, el: 0.56, d: R.aspect < 0.8 ? 7.4 : 5.4, x: shot.x, y: 0.35, z: shot.z, fov: 0.62, blur: 2.0 }; }
     const aside = (pad.side || 0) * Math.tan(f.fov / 2) * R.aspect; // (a panel on the right pushes the view left)
     if (shot.name === 'rest') { const t = now - shot.t, tall = R.aspect < 0.9, yaw = Math.sin(t * 0.12) * 0.3, d = f.d * (tall ? 1.1 : 1), o = aside * d; return { yaw, el: 0.34, d, x: Math.cos(yaw) * o, y: tall ? -d * 0.17 : 0.8, z: -Math.sin(yaw) * o, fov: f.fov, blur: 0.4 }; }
@@ -276,7 +278,8 @@ export function createStage(R, { calm = false } = {}) {
     const c = p.set[k], a = c.yaw + p.turn + (c.orbit ? now * c.orbit : 0), g = cells[p.cell], y = height(p) + p.lift;
     let x = p.x + Math.cos(a) * c.off + p.wob[0] * 0.1, z = p.z + Math.sin(a) * c.off + p.wob[1] * 0.1, h = y - 0.03, tilt = c.lean + (p.wob[0] * Math.cos(a) + p.wob[1] * Math.sin(a)) * 0.12, spin = c.spin;
     if (c.whirl) { spin += now * c.whirl + p.turn; h += (c.hover + 0.025 * Math.sin(now * 1.7 + p.seed + k)) * (1 - p.sad); }
-    if (p.fly) { const u = p.fly.t[k], e = smooth(u), o = 1 - e; x += p.fly.fx * o; z += p.fly.fz * o; h += Math.sin(u * Math.PI) * p.fly.arc * (1 + k * 0.05); tilt += Math.sin(u * Math.PI) * 2.6; spin += u * 9; }
+    if (c.bird) { spin += p.turn; if (p.fly) { const u = p.fly.t[k], o = 1 - smooth(u), head = Math.atan2(p.fly.fz, -p.fly.fx) - p.turn, da = Math.atan2(Math.sin(head - c.spin), Math.cos(head - c.spin)); if (u >= 1) c.spin = head; return [x + p.fly.fx * o, h + Math.sin(u * Math.PI) * p.fly.arc * 0.75, z + p.fly.fz * o, a, 0, spin + (u >= 1 ? 0 : da * clamp(u * 4)), g ? g.y : 0]; } }
+    else if (p.fly) { const u = p.fly.t[k], e = smooth(u), o = 1 - e; x += p.fly.fx * o; z += p.fly.fz * o; h += Math.sin(u * Math.PI) * p.fly.arc * (1 + k * 0.05); tilt += Math.sin(u * Math.PI) * 2.6; spin += u * 9; }
     if (p.sad) { tilt += p.sad * (0.25 + 0.5 * hash(c.seed)); h -= p.sad * 0.1; }
     if (p.shiver) { x += Math.sin(real * 47 + k) * 0.012 * p.shiver; z += Math.cos(real * 53 + k) * 0.012 * p.shiver; }
     return [x, h, z, a, tilt, spin, g ? g.y : 0];
@@ -293,7 +296,7 @@ export function createStage(R, { calm = false } = {}) {
       if (!p) continue; const y = height(p), glowUp = 1 + p.glow * 0.5, live = 1 - 0.85 * p.sad;
       if (p.side === SHARD) {
         let mass = 0; const br = 0.10 + 0.04 * Math.sin(now * 1.3 + p.seed);
-        p.set.forEach((c, k) => { const g = p.grow[k] * p.scale; mass += g / 6; if (g < 0.02) return; const [x, h, z, a, tilt, spin, gy] = crystalAt(p, k); gem(x, h, z, c.r * Math.min(1.1, 0.35 + 0.65 * g) * Math.min(1, g * 3), leanQuat(a, tilt, spin), c.col.map((v) => v * (1 - p.sad * 0.45)), (br + p.glow * 0.30) * live, (c.h * g) / (c.r * Math.min(1.1, 0.35 + 0.65 * g)), c.seed, 0.5, p.fly ? -9 : gy + p.y + p.lift - 0.02); });
+        p.set.forEach((c, k) => { const g = p.grow[k] * p.scale; mass += g / 6; if (g < 0.02) return; const [x, h, z, a, tilt, spin, gy] = crystalAt(p, k); gem(x, h, z, c.r * Math.min(1.1, 0.35 + 0.65 * g) * Math.min(1, g * 3), leanQuat(a, tilt, spin), c.col.map((v) => v * (1 - p.sad * 0.45)), (br + p.glow * 0.30) * live, (c.h * g) / Math.max(1e-6, c.r * Math.min(1.1, 0.35 + 0.65 * g)), c.seed, 0.5, p.fly ? -9 : gy + p.y + p.lift - 0.02); });
         const c1 = p.set[0].col, c2 = p.set[3].col, m = mass * live, hi = 1 / (1 + p.y * 1.4 + p.lift), [px, , pz] = p.fly ? crystalAt(p, 0) : [p.x, 0, p.z];
         splat(px, pz, 1.5, 1, POOL[0][0] * m * glowUp, POOL[0][1] * m * glowUp, POOL[0][2] * m * glowUp, 0, false, 0);
         splat(px + 0.42, pz + 0.5, 0.66, 1.5, (c1[0] * 0.8 + c2[0] * 0.2) * 0.9 * m * hi, (c1[1] * 0.8 + c2[1] * 0.2) * 0.9 * m * hi, (c1[2] * 0.8 + c2[2] * 0.2) * 0.9 * m * hi, 0, true, 1);
@@ -406,7 +409,7 @@ export function createStage(R, { calm = false } = {}) {
     /** Pictures of the two pieces for the scoreboard. Borrows the stage for a moment and puts everything back. */
     portraits(size = 192) {
       const out = [], held = [...pieces], away = [...loose], bits_ = chips.splice(0), c = cells[30], at0 = [c.y, c.base]; pieces.fill(null); loose.clear(); c.y = c.base = 0;
-      for (const s of [SHARD, BLOB]) { const p = pieces[30] = piece(s, 30); p.near = []; p.glow = 0.4; if (s === BLOB) p.nuc = [0.06, 0.12]; build(); N.drops = N.glows = 0; out.push(R.portrait({ ...S, eye: [0.3, 1.35, 3.1], look: [0, s ? 0.31 : 0.45, 0], fov: s ? 0.34 : 0.40, dim: 1, time: 1, night: 0, flash: [0, 0, 0] }, size)); drop(p); pieces[30] = null; }
+      for (const s of [SHARD, BLOB]) { const p = pieces[30] = piece(s, 30); p.near = []; p.glow = 0.4; if (s === BLOB) p.nuc = [0.06, 0.12]; const bird = p.set?.[0].bird; if (bird) p.set[0].spin = -0.55; build(); N.drops = N.glows = 0; out.push(R.portrait({ ...S, eye: bird ? [0.3, 1.9, 2.8] : [0.3, 1.35, 3.1], look: [0, s ? 0.31 : 0.45, 0], fov: s ? 0.34 : bird ? 0.38 : 0.40, dim: 1, time: 1, night: 0, flash: [0, 0, 0] }, size)); drop(p); pieces[30] = null; }
       held.forEach((p, i) => { pieces[i] = p; }); away.forEach((p) => loose.add(p)); chips.push(...bits_); [c.y, c.base] = at0; build(); return out; },
   };
   return api;

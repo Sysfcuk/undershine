@@ -1,4 +1,4 @@
-// Every shader in the game. With NEON defined they draw the synthwave world instead of the lake.
+// Every shader in the game. They draw the lake, unless NEON (synthwave) or PAPER (inkfold) is defined.
 // Units: one board cell is 1 across; y = 0 is the top of the board.
 
 const HEAD = `#version 300 es
@@ -15,6 +15,10 @@ const vec3 SUN = vec3(-0.4862, 0.6564, -0.5767);     // low through the cave mou
 #ifdef NEON
 const vec3 DAY = vec3(3.0, 1.55, 2.5);
 #define SUNC (DAY * mix(vec3(1.), vec3(.30,.42,.85), uNight))
+#elif defined(PAPER)
+const vec3 DAY = vec3(1.12, 1.00, .82);
+#define SUNC (DAY * mix(vec3(1.), vec3(.17,.23,.46), uNight))
+#define AMB (vec3(.36,.41,.48) * mix(vec3(1.), vec3(.16,.21,.44), uNight))
 #else
 const vec3 DAY = vec3(3.5, 2.55, 1.65);
 #define SUNC (DAY * mix(vec3(1.), vec3(.16,.27,.52), uNight))
@@ -24,7 +28,14 @@ float sat(float x){ return clamp(x, 0., 1.); }
 vec3 env(vec3 d, float lod){ return textureLod(uEnv, d, lod).rgb; }
 // light from the pieces themselves, gathered top-down over the board (rgb), and their shadow (a)
 vec4 boardLight(vec2 xz){ return texture(uLight, xz / 15. + .5); }
+#ifdef PAPER
+vec3 fibre(vec3 c, vec2 p){ return c * (.90 + .20 * texture(uNoise, p * .55).a) * (.95 + .10 * texture(uNoise, p * .13).r); } // the tooth of the paper
+#endif
 vec3 sky(vec3 d){
+#ifdef PAPER
+  { float y = abs(d.y); vec3 g = mix(vec3(.93,.70,.46), vec3(.80,.74,.60), smoothstep(0., .10, y)); g = mix(g, vec3(.38,.60,.66), smoothstep(.06, .42, y)); g = mix(g, vec3(.17,.38,.52), smoothstep(.36, .9, y));
+  return g * mix(vec3(1.), vec3(.085,.12,.30), uNight); }
+#endif
 #ifdef NEON
   float y = abs(d.y), a = max(dot(normalize(d.xz + 1e-5), vec2(-.3872, -.9220)), 0.);
   vec3 h = mix(vec3(.13,.018,.24), vec3(.30,.030,.21), pow(a, 3.));
@@ -43,6 +54,8 @@ vec3 fog(vec3 c, vec3 p){
   float r = length(p.xz);
 #ifdef NEON
   float f = 1. - exp(-pow(max(r - 8., 0.) * .040, 1.5));
+#elif defined(PAPER)
+  float f = 1. - exp(-pow(max(r - 12., 0.) * .030, 1.6));
 #else
   float f = 1. - exp(-pow(max(r - 7., 0.) * .075, 1.5));
 #endif
@@ -70,6 +83,13 @@ void main(){
   else if (uFace == 2) d = vec3(p.x, 1., p.y); else if (uFace == 3) d = vec3(p.x, -1., -p.y);
   else if (uFace == 4) d = vec3(p.x, -p.y, 1.); else d = vec3(-p.x, -p.y, -1.);
   d = normalize(d);
+#ifdef PAPER
+  { vec3 e = mix(vec3(.50,.40,.28), vec3(.62,.70,.78), smoothstep(-.25, .5, d.y)); // the page below, the room above
+  vec3 wm = normalize(vec3(-.42, .62, -1.)), wx = normalize(cross(vec3(0,1,0), wm)); vec2 q = vec2(dot(d, wx), dot(d, cross(wm, wx))); vec2 aq = abs(q);
+  float pane = smoothstep(.40, .37, aq.x) * smoothstep(.40, .37, aq.y) * step(0., dot(d, wm)) * smoothstep(.012, .030, aq.x) * smoothstep(.012, .030, abs(aq.y - .13)); e += vec3(5.2,5.0,4.6) * pane;
+  vec3 bm = normalize(vec3(.55, .85, .75)), bx = normalize(cross(vec3(0,1,0), bm)); vec2 b2 = abs(vec2(dot(d, bx), dot(d, cross(bm, bx)))); e += vec3(1.9,1.8,1.6) * smoothstep(.26, .22, b2.x) * smoothstep(.17, .13, b2.y) * step(0., dot(d, bm)) * smoothstep(.01,.025,b2.x);
+  o = vec4(e, 1.); return; }
+#endif
 #ifdef NEON
   // a dark studio of light tubes: pink low down, cyan overhead, and the striped sun
   vec3 e = mix(vec3(.02,.008,.05), vec3(.07,.03,.20), smoothstep(-.5, .8, d.y)); float za = atan(d.x, -d.z), toward = pow(max(dot(normalize(d.xz + 1e-5), vec2(-.3872,-.9220)), 0.), 2.);
@@ -142,6 +162,38 @@ void main(){
   if (uClip > .5 && wp.y < WATER) discard;
   bool board = tint.w >= 0.; vec3 V = normalize(uCam - wp), n = normalize(N); float up = n.y;
   float hx = max(abs(lp.x), abs(lp.x) * .5 + abs(lp.z) * .8660) * 2.;   // 0 at the centre, 1 at the rim
+#ifdef PAPER
+  {
+    vec4 pl = boardLight(wp.xz); float ins = smoothstep(7.2, 6., length(wp.xz)), shd = exp(-pl.a * .85 * ins), w = max(tint.w, 0.); vec3 al; float lay = fract(wp.y * 9.), lk = floor(wp.y * 9.), shine = 0.;
+    vec2 side = vec2(dot(lp.xz, normalize(vec2(-N.z, N.x) + 1e-5)), wp.y);
+    if (board) {
+      if (up > .3) al = mix(vec3(.80,.70,.52), vec3(.88,.79,.62), mark.w); else { al = mix(vec3(.62,.47,.30), vec3(.82,.70,.50), fract(sin(lk * 12.9 + mark.w * 9.) * 437.5)); al *= mix(.52, 1., smoothstep(0., .28, lay)); }
+    } else { // hills built up from sheets of coloured card
+      float k = floor((min(wp.y, top - .02) + 1.) * 1.35), f2 = fract((wp.y + 1.) * 1.35); int ki = int(k) - (int(k) / 6) * 6;
+      al = ki == 0 ? vec3(.86,.66,.38) : ki == 1 ? vec3(.52,.62,.30) : ki == 2 ? vec3(.20,.49,.42) : ki == 3 ? vec3(.83,.40,.27) : ki == 4 ? vec3(.92,.66,.42) : vec3(.90,.86,.76); al *= .88 + .24 * mark.w; if (up < .3) al *= mix(.50, 1., smoothstep(0., .16, f2));
+    }
+    al = fibre(al, up > .3 ? wp.xz : side * 1.3);
+    al = mix(al, vec3(.96,.92,.83), smoothstep(.93, .965, hx) * step(.3, up) * .75); // the white of the cut edge
+    if (board && up > .3) {
+      float d = length(lp.xz) / .56, nn = texture(uNoise, wp.xz * .33 + mark.w * 3.).r * .65 + texture(uNoise, wp.xz * 1.15).r * .35;
+      al *= 1. - .22 * smoothstep(.024, .008, abs(hx - .80)) * (1. - sat(w));
+      if (tint.b > tint.r) { // ink soaks outwards along the fibres, and dries darkest at its edge
+        float s = w * 1.45 - d * .62 - (nn - .5) * 1.5, wetness = smoothstep(.0, .07, s) * smoothstep(.02, .14, w); al = mix(al, tint.rgb * (.75 + .6 * nn), wetness * .86); al *= 1. - .45 * wetness * smoothstep(.17, .06, s); shine = wetness * .25;
+      } else { // a printed sheet laid in the tile
+        float in_ = smoothstep(.87, .845, hx) * sat(w); vec2 pp = lp.xz * 7.; float pr = smoothstep(.20, .15, length(fract(pp + .5 * vec2(0., mod(floor(pp.x), 2.))) - .5)); al = mix(al, mix(tint.rgb, vec3(.97,.80,.56), pr * .38), in_ * .90); al = mix(al, vec3(.97,.90,.76), smoothstep(.022, .008, abs(hx - .78)) * in_ * .8);
+      }
+      float kind = floor(mark.x), s = sat(fract(mark.x) * 1.02), pulse = .5 + .5 * sin(uTime * 3.4);
+      if (s > .01) { // marks are painted on
+        vec3 mc = kind < 1.5 ? vec3(.93,.50,.02) : kind < 2.5 ? vec3(.04,.30,.78) : kind < 3.5 ? vec3(.80,.06,.05) : kind < 4.5 ? vec3(.86,.12,.42) : vec3(.30,.25,.20);
+        float r = length(lp.xz), ring = smoothstep(.052, .032, abs(hx - .80 + (nn - .5) * .03)), dt = kind < 1.5 ? smoothstep(.125, .105, r) : smoothstep(.034, .018, abs(r - .11));
+        float amt = kind > 4.5 ? ring * .55 : kind > 2.5 ? ring : max(ring, dt * mark.z); amt = max(amt, (kind > 4.5 ? 0. : .20 + .14 * pulse + mark.y * .3) * smoothstep(.80, .76, hx)); al = mix(al, mc, amt * s);
+      }
+    }
+    float df = sat(dot(n, SUN)), low = up > .3 ? 1. : board ? .42 + .58 * exp((wp.y - top) * 1.1) : .62 + .38 * smoothstep(-.7, .5, wp.y);
+    vec3 c = al * (SUNC * df * shd + SUNC * .20 * sat(dot(n, vec3(.55,.2,.80))) + AMB * low * mix(1., shd, .45) * 1.12) + al * pl.rgb * .5 * ins + al * flash(wp, n) * 1.2;
+    if (shine > 0.) c += env(reflect(-V, n), 2.) * shine * (.03 + .4 * pow(1. - sat(dot(n, V)), 5.)); o = vec4(fog(c * uDim, wp), 1.); return;
+  }
+#endif
   vec2 nuv = up > .5 ? wp.xz * .21 + mark.w * 3.1 : vec2(atan(lp.x, lp.z) * .35 + mark.w * 7., wp.y * .16);
   vec4 t1 = texture(uNoise, nuv), t2 = texture(uNoise, nuv * 3.7 + .3);
   vec2 sl = (t1.gb - .5) * 1.3 + (t2.gb - .5) * .9;
@@ -215,9 +267,17 @@ layout(location=0) in vec3 aP; layout(location=1) in float aF;
 layout(location=4) in vec4 iA; layout(location=5) in vec4 iB; layout(location=6) in vec4 iC; layout(location=7) in vec4 iD;
 // iA: base position, radius · iB: orientation · iC: colour, glow · iD: height/radius, seed, clarity, ground y
 out vec3 wp; out vec3 lp; flat out int face; flat out vec4 Q; flat out vec4 C; flat out vec4 D; flat out vec4 A;
+#ifdef PAPER
+out vec3 bc;
+#endif
 vec3 rot(vec4 q, vec3 v){ return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main(){
-#ifdef NEON
+#ifdef PAPER
+  bc = vec3(gl_VertexID % 3 == 0, gl_VertexID % 3 == 1, gl_VertexID % 3 == 2); lp = vec3(aP.x, aP.y * iD.x, aP.z);
+  if (iD.z < .4) { // a loose scrap: one sheet, both sides
+    int v = gl_VertexID, j = v % 6; if (v >= 6) j = j == 1 ? 2 : j == 2 ? 1 : j == 4 ? 5 : j == 5 ? 4 : j; vec2 k = vec2(j == 1 || j == 2 || j == 4 ? 1. : -1., j == 2 || j == 4 || j == 5 ? 1. : 0.); lp = v < 12 ? vec3(k.x * (1. - .5 * k.y), k.y * iD.x, 0.) : vec3(0.);
+  } else if (aF > 3.5) { bool fly = iD.w < -5.; float a = fly ? sin(uTime * 21. + iD.y * 9.) * .55 : sin(uTime * 1.9 + iD.y * 9.) * .09; lp.y += a * abs(aP.z) * iD.x; lp.z *= 1. - abs(a) * .18; }
+#elif defined(NEON)
   lp = vec3(aP.x, aP.y * iD.x, aP.z);
 #else
   lp = aP; if (aP.y > 1.) lp.y += iD.x - 4.;
@@ -254,6 +314,28 @@ void main(){
   c += env(R, .5) * (F * .6 + .035); vec3 Hv = normalize(V + SUN); c += SUNC * pow(sat(dot(N, Hv)), 180.) * 1.5;
   float e = edgeAt(lp, nl, face), w = fwidth(e); float tube = smoothstep(.085 + w, .045 - w * .3, e); c = mix(c, (h * h * 2.3 + h * .25 + .04) * (.92 + .28 * uBeat + C.w * .5), tube);
   c += h * h * C.w * .5 + h * flash(wp, N) * .7;
+  o = vec4(fog(c * uDim, wp), 1.);
+}
+#elif defined(PAPER)
+// Folded paper: flat facets, printed sheets, bright creases, and light glowing through the thin parts.
+in vec3 bc;
+void main(){
+  if (uClip > .5 && wp.y < WATER) discard;
+  vec3 V = normalize(uCam - wp), N = normalize(cross(dFdx(wp), dFdy(wp))); if (dot(N, V) < 0.) N = -N; bool scrap = D.z < .4; const vec3 CREAM = vec3(.95,.89,.76);
+  vec3 al = C.rgb; vec2 p = lp.xz * 4.6; int kind = int(fract(D.y * 7.31) * 4.);
+  if (!scrap) {
+    float pat; if (kind == 0) pat = smoothstep(.19, .14, length(fract(p + vec2(0., .5 * mod(floor(p.x), 2.))) - .5));
+    else if (kind == 1) pat = smoothstep(.36, .39, abs(fract(p.x * .6 + p.y * .6) - .5));
+    else if (kind == 2) { vec2 g = vec2(p.x + .5 * mod(floor(p.y * 1.6), 2.), p.y * 1.6); pat = smoothstep(.40, .50, fract(length(fract(g) - vec2(.5, 0.)) * 3.2)) * smoothstep(1., .92, fract(length(fract(g) - vec2(.5, 0.)) * 3.2)); }
+    else pat = smoothstep(.10, .16, abs(abs(lp.z) - .62)) < .5 ? 1. : 0.;
+    if (face == 4) al = mix(al, CREAM, pat * smoothstep(.16, .22, abs(lp.z)) * .72); else if (face == 2) al = mix(al, CREAM, .85); else if (face == 0) al *= .80;
+  } else al = mix(al, CREAM, step(.75, fract(D.y * 3.7)) * .8);
+  al = pow(al, vec3(1.35));
+  al = al * (.92 + .16 * texture(uNoise, lp.xz * .9 + D.y).a);
+  float e = min(bc.x, min(bc.y, bc.z)), w = fwidth(e); if (!scrap) al = mix(al, vec3(.98,.95,.88), .42 * smoothstep(w * 1.3 + .006, w * .3, e));
+  float df = sat(dot(N, SUN)), thru = sat(dot(-N, SUN)) * (scrap || face == 4 ? .55 : .25); vec4 bl = boardLight(wp.xz);
+  vec3 c = al * (SUNC * (df + .22 * sat(dot(N, vec3(.55,.2,.80)))) + AMB * 1.15) + al * al * SUNC * thru * 1.15 + al * (C.w * .45) + al * flash(wp, N) * .8;
+  if (!scrap) c *= mix(.62, 1., smoothstep(-.02, .26, wp.y - D.w));
   o = vec4(fog(c * uDim, wp), 1.);
 }
 #else
@@ -390,6 +472,12 @@ void main(){
   c *= mix(vec3(.74,.90,1.04), vec3(1.), F); c *= .35 + .65 * q.b; c = mix(c, vec3(.62,.86,1.05) * (.35 + .6 * sat(N.y)), .7 * smoothstep(.58, .72, q.r)); // (frost)
   c += vec3(.04,.62,1.15) * pow(1. - ndv, 2.6) * (.65 + .30 * uBeat); c += flash(p, N) * .8;
   vec3 H = normalize(V + SUN); c += SUNC * (pow(sat(dot(N, H)), 400.) * 7. + pow(sat(dot(N, H)), 40.) * .12);
+#elif defined(PAPER)
+  // wet ink: nearly black where it's deep, blue where light gets through the edge, with the window on it
+  vec3 R = reflect(rd, N); float F = .045 + .955 * pow(1. - ndv, 5.), thin = pow(1. - ndv, 1.8);
+  vec3 c = mix(vec3(.005,.007,.030), vec3(.035,.060,.33), thin) * (.45 + .55 * q.b / .42) + vec3(.02,.05,.30) * SUNC * pow(sat(dot(rd, SUN) * .5 + .5), 3.) * .5;
+  c = mix(c, vec3(.55,.68,.82), .75 * smoothstep(.14, .70, q.r)); vec3 room = mix(vec3(1.), vec3(.20,.26,.5), uNight);
+  c += env(R, .6) * room * F * 1.1 + env(R, 0.) * room * .035; c += vec3(.4,.5,1.) * flash(p, N) * .25; c += vec3(.02,.04,.22) * smoothstep(.75, 1., texture(uNoise, p.xz * .7 + uTime * .02).r + thin * .4) * .6;
 #else
   // into the jelly
   vec3 r = refract(rd, N, 1. / 1.36); vec3 ctr = a.xyz + vec3(b.x * a.w, a.w * .56 * b.z, b.y * a.w);
@@ -434,6 +522,17 @@ uniform sampler2D uMirror; uniform vec2 uRes; uniform vec4 uRipples[8]; uniform 
 in vec3 wp; out vec4 o;
 void main(){
   vec3 V = normalize(uCam - wp); vec2 x = wp.xz;
+#ifdef PAPER
+  // a sea of cut paper: sheets stacked in contours, each casting a shadow on the one below; landings push rings through them
+  { float lift = 0.; for (int i = 0; i < 8; i++) { vec4 r = uRipples[i]; if (r.w <= 0.) continue; float L = length(x - r.xy), f = L - r.z * 2.6; lift += exp(-f * f * 1.6) * r.w * exp(-r.z * .8); }
+  #define SHEET(P) ((texture(uNoise, (P) * .020 + uTime * vec2(.0011,.0007)).r + texture(uNoise, (P) * .055 - uTime * vec2(.0016,.0009)).r * .30) * 13. + lift * .9)
+  vec2 toL = normalize(SUN.xz); float h0 = SHEET(x), k = floor(h0), fr = fract(h0), fw = fwidth(h0) + 1e-4;
+  float occ = 0.; for (int i = 1; i <= 4; i++) occ += sat((SHEET(x + toL * float(i) * .075) - k - 1.) / fw * .6 + .5) * (1.15 - float(i) * .2); occ = sat(occ * .42);
+  float t = sat((k - 5.) / 6.); vec3 al = mix(vec3(.045,.25,.33), vec3(.13,.44,.48), smoothstep(0., .45, t)); al = mix(al, vec3(.42,.66,.60), smoothstep(.40, .75, t)); al = mix(al, vec3(.80,.80,.64), smoothstep(.75, 1., t));
+  al = fibre(al, x + k * 7.3); al = mix(al, vec3(.93,.92,.84), smoothstep(.055 + fw, .015, fr) * smoothstep(.6, .15, fw) * .55);
+  vec4 pl = boardLight(x); float ins = smoothstep(7.3, 5., length(x)); vec3 pc = al * (SUNC * .66 * (1. - occ * .72) * exp(-pl.a * .5 * ins) + AMB * (1. - occ * .25)); pc += al * flash(wp, vec3(0.,1.,0.)) * .6;
+  pc *= uDim; o = vec4(mix(pc, sky(normalize(wp - uCam)) * uDim, 1. - exp(-pow(max(length(x) - 14., 0.) * .024, 1.6))), 1.); return; }
+#endif
 #ifdef NEON
   // black glass, ruled with light; landings send rings through the grid
   vec2 rs = vec2(0.); float lift = 0.;
@@ -469,6 +568,24 @@ in vec2 uv; uniform mat4 uInv; out vec4 o;
 float h1(float n){ return fract(sin(n * 91.345) * 47453.5453); }
 void main(){
   vec4 p = uInv * vec4(uv * 2. - 1., 1., 1.); vec3 d = normalize(p.xyz / p.w - uCam);
+#ifdef PAPER
+  { vec3 c = sky(d); const vec2 M = vec2(-.3872,-.9220); vec2 h2 = normalize(d.xz + 1e-5); float az = atan(h2.x * -M.y + h2.y * M.x, dot(h2, M)), y = d.y, aw = fwidth(y) + .0008; vec3 lit = mix(vec3(1.), vec3(.13,.18,.42), uNight);
+    c *= .94 + .12 * texture(uNoise, vec2(az, y) * 1.7).a; float star = smoothstep(.80, .84, texture(uNoise, vec2(az, y) * 2.6).a) * smoothstep(.12, .3, y); c += vec3(.9,.8,.5) * star * uNight * .7;
+    // the sun: a disc on a wheel of rays that slowly turns (someone is pulling the tab)
+    vec2 s = vec2(az + .06, y - .150); float r = length(s) / .088, an = atan(s.y, s.x); float ray = smoothstep(.44, .50, abs(fract(an * 2.5465 + uTime * .02) - .5) * 1.9 * (.55 + .2 * r)) ; ray = 1. - ray;
+    float wheel = smoothstep(2.35, 2.32, r + .10 * cos(an * 16. + uTime * .1257)); float dropS = smoothstep(2.6, 2.1, length(s + vec2(-.012, .014)) / .088); c *= 1. - .22 * dropS * (1. - wheel);
+    c = mix(c, mix(vec3(.96,.74,.40), vec3(.97,.60,.24), ray) * mix(vec3(1.), vec3(.20,.24,.44), uNight), wheel * .92); c *= 1. - .30 * smoothstep(1.35, .95, length(s + vec2(-.008, .010)) / .088) * step(1., r);
+    c = mix(c, mix(vec3(1.0,.40,.15), vec3(.95,.93,.80), uNight) * (.92 + .14 * texture(uNoise, s * 6.).a), smoothstep(1. + aw * 12., 1. - aw * 12., r));
+    // ranges of hills, each its own sheet with a shadow behind it
+    for (int i = 0; i < 4; i++) { float fi = float(i), a2 = az * (3.1 + fi * .9) + fi * 2.7; float ridge = .098 - fi * .026 + (.030 - fi * .004) * (sin(a2) + .55 * sin(a2 * 2.3 + fi) + .22 * sin(a2 * 5.1)) * smoothstep(-.02, .35, abs(az + .06) + .02 * fi);
+      vec3 hc = i == 0 ? vec3(.62,.72,.66) : i == 1 ? vec3(.36,.60,.58) : i == 2 ? vec3(.88,.55,.36) : vec3(.20,.44,.44); c *= 1. - .30 * smoothstep(ridge + .020, ridge - .004, y); float in_ = smoothstep(ridge + aw, ridge - aw, y); hc = mix(hc, vec3(.96,.92,.82), smoothstep(aw * 2.6 + .0015, 0., ridge - y) * .7);
+      c = mix(c, hc * lit * (.92 + .14 * texture(uNoise, vec2(az * 2. + fi, y * 2.)).a), in_); }
+    // clouds on strings
+    for (int i = 0; i < 6; i++) { float fi = float(i); vec2 q = vec2(az - (-1.35 + fi * .52 + .1 * sin(fi * 7.)), y - (.30 + .07 * sin(fi * 2.6) + .006 * sin(uTime * .7 + fi * 2.))); if (abs(q.x) > .2) continue; float z = .8 + .35 * fract(fi * .37);
+      #define PUFF(P) min(min(length(P) - .046 * z, length((P) - vec2(.055, -.012) * z) - .032 * z), max(min(length((P) + vec2(.055, .014) * z) - .030 * z, max(abs((P).x) - .06 * z, abs((P).y + .028 * z) - .016 * z)), -.1))
+      c = mix(c, vec3(.35,.28,.22) * lit, smoothstep(.0012 + aw, .0004, abs(q.x)) * step(0., q.y) * .5); c *= 1. - .26 * smoothstep(.014, -.008, PUFF(q + vec2(-.008, .012))); float m = PUFF(q); c = mix(c, vec3(.97,.94,.86) * lit * (.93 + .12 * texture(uNoise, q * 5.).a), smoothstep(aw, -aw, m)); }
+    if (y < 0.) c = sky(d); o = vec4(c * uDim, 1.); return; }
+#endif
 #ifdef NEON
   { vec3 c = sky(d); vec2 h2 = normalize(d.xz + 1e-5); const vec2 M = vec2(-.3872,-.9220); float az = atan(h2.x * -M.y + h2.y * M.x, dot(h2, M)), y = d.y;
     float st = pow(texture(uNoise, vec2(az * .8, d.y) * 4.1).a, 24.) * 14.; c += mix(vec3(1.,.75,1.), vec3(.6,.9,1.), h1(floor(az * 20.))) * st * smoothstep(.16, .42, abs(y)) * (.7 + .3 * sin(uTime * 1.7 + az * 40.));
@@ -520,6 +637,11 @@ void main(){
 export const GLOW_FS = `${HEAD}
 in vec2 q; flat in vec4 col; flat in float asp; flat in float soft; out vec4 o;
 void main(){
+#ifdef PAPER
+  if (col.w < 1.5) { // light can't glow on a bright page, so it becomes cut strips and dots that shrink away
+    float mx = max(col.r, max(col.g, col.b)), rad = .56 * sqrt(clamp(mx * 1.1, 0., 1.)), dd = length(vec2(max(abs(q.x) - asp, 0.), q.y)), aw = fwidth(dd) + .01; vec3 k = col.rgb / max(mx, 1.); k = clamp(mix(vec3(dot(k, vec3(.3,.6,.1))), k, 1.25), 0., 1.); if (min(k.r, min(k.g, k.b)) > .55) k = vec3(.98,.72,.16);
+    float cv = smoothstep(rad + aw, rad - aw, dd) * step(.03, mx); o = vec4(k * .92 * cv, cv); return; }
+#endif
   if (col.w > 1.5) { // a shaft of light: soft across, fading along
     float x = q.x / (asp + 1.); o = vec4(col.rgb * pow(1. - min(abs(q.y), 1.), 1.7) * smoothstep(-1., -.2, x) * smoothstep(1., .3, x), 0.); return; }
   float d = length(vec2(max(abs(q.x) - asp, 0.), q.y));
@@ -573,7 +695,9 @@ void main(){
   col *= 1. - uVig * smoothstep(.12, .85, r2 * 1.7);
   // grade: cool shadows, warm lights
   float l = dot(col, vec3(.2126,.7152,.0722)); col = mix(vec3(l), col, uSat); 
-#ifdef NEON
+#ifdef PAPER
+  col = mix(col, col * col * (3. - 2. * min(col, 1.)), .42); col *= vec3(1.02,1.,.97); col *= .985 + .03 * fract(sin(dot(floor(gl_FragCoord.xy * .7), vec2(41.3, 289.1))) * 43758.5);
+#elif defined(NEON)
   col *= mix(vec3(1.02,.90,1.22), vec3(1.05,.98,1.02), smoothstep(0., .5, l)); col *= 1. - .045 * (.5 + .5 * sin(gl_FragCoord.y * 6.2832 * 260. / uRes.y));
 #else
   col *= mix(vec3(.90,1.02,1.12), vec3(1.05,1.,.95), smoothstep(0., .5, l));

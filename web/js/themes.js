@@ -1,4 +1,4 @@
-// The two worlds the game can be played in. The renderer, stage and score each read their part.
+// The worlds the game can be played in. The renderer, stage and score each read their part.
 const lake = {
   id: 'lake', name: 'Lake', bar: '#060d14',
   gems: [[0.98, 0.20, 0.42], [1.0, 0.62, 0.16], [0.24, 0.78, 1.0], [0.66, 0.36, 1.0], [1.0, 0.42, 0.74]], // rose, amber, aqua, violet, pink
@@ -19,5 +19,16 @@ const synthwave = {
   pool: [[0.46, 0.07, 0.34], [0.03, 0.30, 0.44]], caustic: [0.05, 0.40, 0.60], flash: [[2.2, 0.6, 1.8], [0.4, 1.5, 2.2]],
   sides: ['Neon', 'Chrome'], pieces: ['diamonds', 'chrome blobs'], spikes: 'Neon surge', rain: 'Mercury rain', place: 'city', tagline: 'Neon against chrome, under a sun that never quite sets.',
 };
-export const THEMES = [lake, synthwave];
+// a pop-up book in daylight: folded cranes against ink that soaks into the page
+const inkfold = {
+  id: 'inkfold', name: 'Inkfold', bar: '#f0dfc0', matte: true,
+  gems: [[0.90, 0.13, 0.08], [0.95, 0.36, 0.04], [0.93, 0.24, 0.36], [0.82, 0.10, 0.22], [0.97, 0.54, 0.05]], // vermilion, tangerine, rose, crimson, marigold
+  jelly: [0.10, 0.14, 0.42],
+  tint: [[0.84, 0.25, 0.14], [0.11, 0.15, 0.40]],
+  spark: [[[2.2, 0.45, 0.25], [2.3, 1.35, 0.15], [0.2, 1.3, 1.35], [2.2, 0.8, 1.0]], [[0.10, 0.14, 0.62], [0.16, 0.20, 0.80], [0.07, 0.09, 0.40]]],
+  mote: [1.0, 0.95, 0.85], shaft: [0.9, 0.75, 0.5],
+  pool: [[0, 0, 0], [0, 0, 0]], caustic: [0, 0, 0], flash: [[1.0, 0.7, 0.4], [0.2, 0.3, 0.8]],
+  sides: ['Paper', 'Ink'], pieces: ['cranes', 'ink drops'], spikes: 'Paper cuts', rain: 'Ink rain', place: 'page', tagline: 'Paper against ink, inside a pop-up book.',
+};
+export const THEMES = [lake, synthwave, inkfold];
 export const themeOf = (id) => THEMES.find((t) => t.id === id) || lake;

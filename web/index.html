@@ -39,8 +39,8 @@
       <button class="pick" data-open="opponent"><small>Opponent</small><b id="p-opp"></b></button>
       <button class="pick" data-open="boards"><small>Board</small><b id="p-board"></b></button>
       <button class="pick" data-do="side"><small>You are</small><b id="p-side"></b></button>
-      <button class="pick" data-do="theme"><small>Theme</small><b id="p-theme"></b></button>
     </div>
+    <div class="worlds" id="worlds" role="group" aria-label="Theme"></div>
     <div class="links"><button data-open="how">How to play</button><button data-open="settings">Settings</button></div>
   </div>
 </main>
@@ -57,7 +57,6 @@
   <p class="tip">Tap a piece and then a cell, or drag it there. Tapping an empty cell next to one of your pieces grows into it. Drag anywhere else to turn the board.</p>
   <button class="ok" data-close>Got it</button></dialog>
 <dialog id="settings"><h2>Settings</h2>
-  <label class="row"><span>Theme</span><select data-set="theme"><option value="lake">Lake</option><option value="synthwave">Synthwave</option></select></label>
   <label class="row"><span>Music</span><input type="checkbox" class="sw" data-set="music"></label>
   <label class="row"><span>Sound effects</span><input type="checkbox" class="sw" data-set="sfx"></label>
   <label class="row"><span>Show what each move captures</span><input type="checkbox" class="sw" data-set="numbers"></label>

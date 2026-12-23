@@ -18,7 +18,7 @@ export const BOARDS = [
   { id: 'lagoon', name: 'Lagoon', about: 'A ring around open water', cells: board((q, r) => far(q, r) > 1), start: CORNERS },
   { id: 'petals', name: 'Petals', about: 'Six points, one deep centre', cells: board((q, r) => far(q, r) && !(far(q, r) === 4 && (Math.abs(q) === 2 || Math.abs(r) === 2) && (Math.abs(q + r) === 2 || Math.abs(q + r) === 4))), start: CORNERS },
   { id: 'narrows', name: 'Narrows', about: 'Two shores, three crossings', cells: board((q, r) => r !== 0 || [-2, 0, 2].includes(q)), start: [[-4, 4], [-2, 4], [0, 4]] },
-  { id: 'expanse', name: 'Expanse', about: 'The whole lake, no holes', cells: board(() => true), start: CORNERS },
+  { id: 'expanse', name: 'Expanse', about: 'The whole board, no holes', cells: board(() => true), start: CORNERS },
 ];
 /** A new board every day, the same for everyone. */
 export function daily(date = new Date()) {

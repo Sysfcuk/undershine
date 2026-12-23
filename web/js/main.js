@@ -177,7 +177,6 @@ const open = (id) => { $$('dialog[open]').forEach((d) => d.close()); fillPanels(
 const act = {
   play: () => begin(boardOf(S.board)), again: () => begin(boardOf(S.board)), restart: () => begin(game.board, { me, opp, first: game.first }), home,
   continue: () => { const s = S.save; if (s) begin(boardOf(s.board, s.key), s); },
-  theme: () => { S.theme = THEMES[(THEMES.findIndex((t) => t.id === S.theme) + 1) % THEMES.length].id; keep(); dress(); },
   side: () => { S.side = 1 - S.side; keep(); labelsHome(); }, menu: () => open('menu'),
   undo() { if (!game?.log.length || demo || game.over) return; const n = two ? 1 : game.turn === me ? 2 : 1; if (!two && game.log.length < n) return; gen++; busy = false; game.undo(n); sel = -1; tg = []; hinted = null; numbers(); $$('.busy').forEach((e) => e.classList.remove('busy')); body.classList.remove('cine'); audio.cine(false); st.setBoard((i) => !!((game.board.cells >> BigInt(i)) & 1n), (i) => game.owner(i), true); st.view('play', {}, 5); say('Taken back.'); shown.fill(-1); next(); },
   async hint() { if (!mine()) return; const g = gen, n = game.log.length; pick(-1); const m = await think(game, 82); if (g !== gen || game.log.length !== n || m.from < 0) return; hinted = [m.from, m.to]; marks(); const k = game.flips(m.to).length; coach(k ? `This one turns ${k}.` : game.isStep(m.from, m.to) ? 'Grow here.' : 'Leap here.', 3500); },
@@ -185,12 +184,13 @@ const act = {
 document.addEventListener('click', (e) => {
   audio.start(); const b = e.target.closest('button'); if (e.target.tagName === 'DIALOG') { const r = e.target.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close(); return; } if (!b) return; audio.tap();
   if ('close' in b.dataset) return b.closest('dialog').close(); if (b.dataset.open) return open(b.dataset.open);
+  if (b.dataset.theme) { if (S.theme !== b.dataset.theme) { S.theme = b.dataset.theme; keep(); dress(); } return; }
   if (b.dataset.opp) { S.opp = b.dataset.opp; keep(); labelsHome(); return b.closest('dialog').close(); } if (b.dataset.board) { S.board = b.dataset.board; keep(); labelsHome(); b.closest('dialog').close(); return attract(); }
   if (b.dataset.do) { b.closest('dialog')?.close(); act[b.dataset.do](); }
 });
 for (const t of ['pointerdown', 'pointerup']) addEventListener(t, () => audio.start(), { passive: true });
 $('#graph').addEventListener('pointerdown', (e) => { result.scrub = true; e.target.setPointerCapture(e.pointerId); scrub(e); }); $('#graph').addEventListener('pointermove', (e) => { if (result?.scrub) scrub(e); }); for (const t of ['pointerup', 'pointercancel']) $('#graph').addEventListener(t, () => { if (result) result.scrub = false; });
-$$('[data-set]').forEach((el) => el.addEventListener('change', () => { const k = el.dataset.set; S[k] = el.type === 'checkbox' ? el.checked : el.value; keep(); if (k === 'theme') return void dress(); apply(); if (k === 'numbers' && sel >= 0) numbers(); }));
+$$('[data-set]').forEach((el) => el.addEventListener('change', () => { const k = el.dataset.set; S[k] = el.type === 'checkbox' ? el.checked : el.value; keep(); apply(); if (k === 'numbers' && sel >= 0) numbers(); }));
 function apply() { audio.set('music', S.music ? 1 : 0); audio.set('sfx', S.sfx ? 1 : 0); if (st) { st.calm = S.calm; if (!demo) st.speed = S.brisk ? 1.6 : 1; R.setTier(S.gfx === 'auto' ? S.tier : +S.gfx); } }
 const hexes = (list, size, f) => list.map(([q, r], i) => { const x = (q + r / 2) * size, y = r * 0.866 * size, p = [...Array(6)].map((_, k) => { const a = (k / 6) * 6.2832 + 0.5236; return `${(x + Math.cos(a) * size * 0.54).toFixed(1)},${(y + Math.sin(a) * size * 0.54).toFixed(1)}`; }).join(' '); return `<polygon points="${p}" ${f(q, r, i)}/>`; }).join('');
 function thumb(b) { const near = b.start.map(String), away = b.start.map(([q, r]) => String([-q, -r])); return `<svg viewBox="-47 -41 94 82">${hexes(bits(b.cells).map((i) => COORDS[i]), 9.6, (q, r) => `fill="${near.includes(`${q},${r}`) ? 'var(--shard)' : away.includes(`${q},${r}`) ? 'var(--jelly)' : 'var(--tile)'}"`)}</svg>`; }
@@ -202,17 +202,19 @@ function colours() {
 let dressing = 0;
 /** Change worlds: down to black, swap everything, and back. A game in progress carries straight on. */
 async function dress() {
-  $('#p-theme').textContent = themeOf(S.theme).name; const n = ++dressing; st.fade(0); await new Promise((ok) => setTimeout(ok, 480)); if (n !== dressing) return;
+  worlds(); const n = ++dressing; st.fade(0); await new Promise((ok) => setTimeout(ok, 480)); if (n !== dressing) return;
   st.theme(S.theme); colours(); audio.theme(S.theme); frames = slow = 0; settle = 60; st.fade(1); say(`${themeOf(S.theme).name} theme.`);
 }
-function labelsHome() { $('#p-theme').textContent = themeOf(S.theme).name; $('#p-opp').textContent = level().name; $('#p-board').textContent = boardOf(S.board).name; $('#p-side').textContent = S.opp === 'two' ? 'Both' : SIDE[S.side]; $('[data-do=side]').disabled = S.opp === 'two'; $('#playing').textContent = S.opp === 'two' ? 'Two players, one screen' : `against ${side[1 - S.side]}, ${level().name.toLowerCase()}`; $('#continue').hidden = !S.save; }
+$('#worlds').innerHTML = THEMES.map((t) => `<button class="world" data-theme="${t.id}"><img src="img/${t.id}.jpg" alt=""><b>${t.name}</b></button>`).join('');
+function worlds() { $$('.world').forEach((b) => b.setAttribute('aria-pressed', b.dataset.theme === S.theme)); }
+function labelsHome() { worlds(); $('#p-opp').textContent = level().name; $('#p-board').textContent = boardOf(S.board).name; $('#p-side').textContent = S.opp === 'two' ? 'Both' : SIDE[S.side]; $('[data-do=side]').disabled = S.opp === 'two'; $('#playing').textContent = S.opp === 'two' ? 'Two players, one screen' : `against ${side[1 - S.side]}, ${level().name.toLowerCase()}`; $('#continue').hidden = !S.save; }
 function fillPanels() {
   $('#opps').innerHTML = LEVELS.map((l) => { const r = S.record[l.id]; return `<button class="opt" data-opp="${l.id}" aria-pressed="${S.opp === l.id}"><span><b>${l.name}</b><small>${l.about}</small></span><i>${r ? `${r.w} won, ${r.l} lost` : ''}</i></button>`; }).join('');
   $('#maps').innerHTML = [boardOf('daily'), ...BOARDS].map((b) => `<button class="map" data-board="${b.id}" aria-pressed="${S.board === b.id}">${thumb(b)}<b>${b.name}</b><small>${b.about}</small></button>`).join('');
   $$('[data-set]').forEach((el) => { if (el.type === 'checkbox') el.checked = S[el.dataset.set]; else el.value = S[el.dataset.set]; });
-  const gem = (x, o = 1) => `<path d="M${x} ${neon() ? '7l9 19-9 13-9-13z' : '9l7 8v15l-7 6-7-6V17z'}" style="fill:var(--shard);stroke:none;opacity:${o}"/>`, blob = (x, y) => `<ellipse cx="${x}" cy="${y}" rx="10" ry="9.5" fill="var(--jelly)"/>`, cell = (x, y, f = '#223a4c') => hexes([[0, 0]], 30, () => `fill="${f}" transform="translate(${x} ${y})"`), arrow = (a, b, y = 6) => `<path d="M${a} ${y + 6}Q${(a + b) / 2} ${y - 9} ${b} ${y + 5}m-6 -5l6 5l-7 3" style="stroke:#ffc27a;stroke-width:2"/>`;
-  $('#r1').innerHTML = [30, 60, 90].map((x) => cell(x, 30, x === 60 ? '#5d4a35' : undefined)).join('') + gem(30) + gem(60, 0.6) + arrow(33, 58, 2); $('#r2').innerHTML = [30, 60, 90].map((x) => cell(x, 30, x === 90 ? '#28506a' : undefined)).join('') + gem(30, 0.25) + gem(90) + arrow(33, 87, 4);
-  $('#r3').innerHTML = [30, 60, 90].map((x) => cell(x, 30)).join('') + blob(30, 29) + gem(60) + blob(90, 29) + `<path d="M48 30h-6M72 30h6" style="stroke:#ffc27a;stroke-width:2.5"/>`;
+  const gem = (x, o = 1) => `<path d="M${x} ${S.theme === 'inkfold' ? '34l-5-10-13-7 14 1 4 6 4-6 14-1-13 7z' : neon() ? '7l9 19-9 13-9-13z' : '9l7 8v15l-7 6-7-6V17z'}" style="fill:var(--shard);stroke:none;opacity:${o}"/>`, blob = (x, y) => `<ellipse cx="${x}" cy="${y}" rx="10" ry="9.5" fill="var(--jelly)"/>`, cell = (x, y, f = 'var(--cell)') => hexes([[0, 0]], 30, () => `fill="${f}" transform="translate(${x} ${y})"`), arrow = (a, b, y = 6) => `<path d="M${a} ${y + 6}Q${(a + b) / 2} ${y - 9} ${b} ${y + 5}m-6 -5l6 5l-7 3" style="stroke:var(--arrow);stroke-width:2"/>`;
+  $('#r1').innerHTML = [30, 60, 90].map((x) => cell(x, 30, x === 60 ? 'var(--cell1)' : undefined)).join('') + gem(30) + gem(60, 0.6) + arrow(33, 58, 2); $('#r2').innerHTML = [30, 60, 90].map((x) => cell(x, 30, x === 90 ? 'var(--cell2)' : undefined)).join('') + gem(30, 0.25) + gem(90) + arrow(33, 87, 4);
+  $('#r3').innerHTML = [30, 60, 90].map((x) => cell(x, 30)).join('') + blob(30, 29) + gem(60) + blob(90, 29) + `<path d="M48 30h-6M72 30h6" style="stroke:var(--arrow);stroke-width:2.5"/>`;
 }
 
 // ---------------------------------------------------------------- the loop
